@@ -1,6 +1,6 @@
 // Datenzugriff: Supabase (Mehrspieler) oder Solo-Modus (nur dieser Browser)
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js?v=202612092051";
-import { hash32 } from "./engine.js?v=202612092051";
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js?v=202612092056";
+import { hash32 } from "./engine.js?v=202612092056";
 
 export const TZ = "Europe/Berlin";
 function berlinParts(date) {

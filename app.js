@@ -1,6 +1,6 @@
-import * as E from "./engine.js?v=202612092051";
-import { backend, MODE, kickoff } from "./backend.js?v=202612092051";
-import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612092051";
+import * as E from "./engine.js?v=202612092056";
+import { backend, MODE, kickoff } from "./backend.js?v=202612092056";
+import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612092056";
 
 const $app = document.getElementById("app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -557,14 +557,94 @@ function potTxt(h, p) {
   if (!e) return "?";
   return e.exact ? st(p.pot) : `${Math.round(e.lo)}–${Math.round(e.hi)}`;
 }
+// Scouting-Bericht: täglich neue Aussagen, Qualität und Tiefe steigen mit der Stufe
+const SCOUT_L1 = [
+  "„Ich hab da einen gesehen, der lief echt schnell.“",
+  "„Der Lange da, der läuft gut. Den Namen weiß ich nicht mehr, aber die Stutzen waren rot.“",
+  "„Gestern beim Derby war einer, der hat zweimal den Ball getroffen. Hintereinander!“",
+  "„Wir brauchen mehr Leute, die Tore schießen. Glaub ich.“",
+  "„Ich sag mal so: Hinten muss die Null stehen, vorne muss er rein.“",
+  "„Der Torwart vom Nachbarverein soll gut sein. Hat mir der Wirt erzählt.“",
+  "„Bei der Bratwurstbude hab ich einen gehört, der hat Ahnung. Ich hab mir aber nix aufgeschrieben.“",
+  "„Mein Schwager kennt einen, der früher mal Bezirksliga gespielt hat. Ist jetzt 41, aber noch fit.“",
+  "„Den Kleinen mit der Frisur, den musst du holen. Welcher Verein? Gute Frage.“",
+  "„Heute war's zu kalt zum Gucken. Ich war nur kurz am Platz und dann im Vereinsheim.“",
+  "„Ich hab ein gutes Gefühl bei dem Rothaarigen. Spielt glaub ich links. Oder rechts.“",
+  "„Taktisch? Wir müssen einfach mehr wollen als die anderen.“",
+];
+const SCOUT_WEAK = [
+  (x) => `Dünnste Stelle im Kader ist <b>${x}</b>.`,
+  (x) => `Auf der Position <b>${x}</b> sind wir zu dünn besetzt – da sollten wir nachlegen.`,
+  (x) => `Wenn sich einer auf <b>${x}</b> verletzt, wird's eng.`,
+  (x) => `Mein Tipp für die nächste Verpflichtung: <b>${x}</b>.`,
+  (x) => `Die Ampel steht bei <b>${x}</b> auf Rot.`,
+];
 function scoutCard(h, market) {
   const lvl = E.sl(h, "scout");
   if (!lvl) return '<p class="muted">Keine Scouts angestellt – das Potenzial der Spieler bleibt ein Rätsel und der Markt ist klein. (Personal → Scouts)</p>';
-  const pos = h.players.filter((p) => !p.inj); const cnt = {}; for (const p of pos) cnt[p.pos] = (cnt[p.pos] || 0) + 1;
-  const weakest = E.POSITIONS.map((x) => ({ x, n: cnt[x] || 0, best: Math.max(0, ...h.players.filter((p) => p.pos === x).map((p) => p.max)) })).sort((a, b) => a.n - b.n || a.best - b.best)[0];
-  const recs = market.filter((p) => p.price <= h.cash * 0.6).map((p) => { const e = E.potEstimate(h, p); return { p, score: p.max + ((e.lo + e.hi) / 2 - p.max) * 0.25 * (p.age < 25 ? 1 : 0.3) + (p.pos === weakest.x ? 3 : 0) }; }).sort((a, b) => b.score - a.score).slice(0, lvl >= 3 ? 3 : 1);
-  return `<p class="small muted" style="margin-top:0">${esc(h.staff.scout.name)} (${ROLES.scout.lv[lvl - 1][0]}) meint: ${lvl >= 2 ? `Dünnste Stelle im Kader ist <b>${E.POS_NAMES[weakest.x]}</b>.` : "„Ich hab da einen gesehen, der lief echt schnell.“"}</p>
-    ${recs.length ? recs.map(({ p }) => `<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding:6px 0"><span><b>${esc(p.name)}</b>${natTag(p)} <span class="small muted">${p.pos}, ${p.age} J., Stärke ${st(p.max)}, Potenzial ${potTxt(h, p)}</span></span><span>${eur(p.price)} <button class="btn sm pri" data-sel="buy" data-v="${esc(p.id)}" ${p.price > h.cash ? "disabled" : ""}>Kaufen …</button></span></div>`).join("") : '<p class="muted">Heute keine bezahlbare Empfehlung.</p>'}`;
+  const c = myClub(), Sx = S();
+  const rng = E.rngFrom("scoutTalk", c?.id || "", Sx.gday || 0, lvl);
+  const pick = (arr) => arr[Math.floor(rng() * arr.length)];
+  const own = h.players;
+  const fit = own.filter((p) => !p.inj); const cnt = {}; for (const p of fit) cnt[p.pos] = (cnt[p.pos] || 0) + 1;
+  const posInfo = E.POSITIONS.map((x) => { const ps = own.filter((p) => p.pos === x).sort((a, b) => b.max - a.max); return { x, n: cnt[x] || 0, best: ps[0]?.max || 0, avg: ps.length ? ps.reduce((a, p) => a + p.max, 0) / ps.length : 0 }; });
+  // Stufe 2: nur nach Anzahl; ab Stufe 3 auch nach Qualität (bester Spieler je Position)
+  const weakest = posInfo.slice().sort(lvl >= 3 ? (a, b) => (a.n >= 2 ? 1 : 0) - (b.n >= 2 ? 1 : 0) || a.best - b.best : (a, b) => a.n - b.n || a.best - b.best)[0];
+  const lines = [];
+  const who = `${esc(h.staff.scout.name)} (${ROLES.scout.lv[lvl - 1][0]})`;
+  if (lvl === 1) lines.push(`${who} meint: ${pick(SCOUT_L1)}`);
+  else lines.push(`${who}: ${pick(SCOUT_WEAK)(E.POS_NAMES[weakest.x])}${lvl >= 3 && weakest.best ? ` Bester Mann dort hat Stärke ${st(weakest.best)}.` : ""}`);
+  if (lvl >= 3) {
+    const ages = own.map((p) => p.age); const avgAge = ages.reduce((a, b) => a + b, 0) / Math.max(1, ages.length);
+    const old = own.filter((p) => p.age >= 32).length, young = own.filter((p) => p.age <= 21).length;
+    lines.push(pick([
+      `Altersschnitt im Kader: <b>${avgAge.toFixed(1)} Jahre</b>${old ? `, ${old} Spieler ab 32` : ""}${young ? `, ${young} Talente bis 21` : ""}.`,
+      old >= 4 ? `Wir werden alt: ${old} Spieler sind 32 oder älter. Mittelfristig brauchen wir Nachwuchs.` : `Die Altersstruktur passt (Schnitt ${avgAge.toFixed(1)} Jahre).`,
+    ]));
+  }
+  if (lvl >= 4) {
+    const ending = own.filter((p) => p.ct && !p.loan && p.ct.until <= Sx.season).sort((a, b) => b.max - a.max);
+    if (ending.length) lines.push(`Verträge laufen zum Saisonende aus: ${ending.slice(0, 3).map((p) => `<b>${esc(p.name)}</b> (${p.pos}, ${st(p.max)})`).join(", ")}${ending.length > 3 ? ` und ${ending.length - 3} weitere` : ""}.`);
+    const retiring = own.filter((p) => p.retiring);
+    if (retiring.length) lines.push(`Karriereende angekündigt: ${retiring.map((p) => esc(p.name)).join(", ")} – Ersatz einplanen.`);
+  }
+  if (lvl >= 5 && c) {
+    try {
+      const t = E.firstTeam(Sx, c), lg = lgOf(t);
+      if (lg) {
+        const others = lg.teams.filter((id) => id !== t.id).map((id) => E.teamStrength(Sx, team(id)));
+        const avg = others.reduce((a, b) => a + b, 0) / Math.max(1, others.length), best = Math.max(...others);
+        const mine = E.humanXI(Sx, c).str;
+        lines.push(`Ligavergleich: Unsere Startelf <b>${st(mine)}</b>, Liga-Schnitt ${st(avg)}, stärkster Gegner ${st(best)}. ${mine >= best ? "Wir sind das Maß der Dinge." : mine >= avg ? "Oberes Drittel ist drin, für ganz oben fehlt noch etwas." : "Wir liegen unter dem Schnitt – da muss Qualität her."}`);
+      }
+    } catch (e) { console.warn(e); }
+  }
+  // Empfehlungen: Stufe 1 tippt mit großem Rauschen, höhere Stufen treffen besser und liefern mehr Vorschläge
+  const noise = [0, 12, 5, 2, 0.5, 0][lvl];
+  const nRec = [0, 1, 2, 3, 4, 5][lvl];
+  const recs = market.filter((p) => p.price <= h.cash * 0.6).map((p) => {
+    const e = E.potEstimate(h, p);
+    const val = p.max + ((e.lo + e.hi) / 2 - p.max) * 0.25 * (p.age < 25 ? 1 : 0.3) + (lvl >= 2 && p.pos === weakest.x ? 2 + lvl * 1.5 : 0);
+    return { p, e, score: val + (rng() - 0.5) * 2 * noise };
+  }).sort((a, b) => b.score - a.score).slice(0, nRec);
+  const why = ({ p, e }) => {
+    if (lvl === 1) return pick(["„Der hat was.“", "„Bauchgefühl.“", "„Hat mir der Wirt empfohlen.“", "„Lief schnell.“"]);
+    const r = [];
+    if (p.pos === weakest.x) r.push("passt auf unsere Lücke");
+    if (lvl >= 3 && p.age <= 21 && (e.lo + e.hi) / 2 - p.max >= 8) r.push("viel Luft nach oben");
+    const bestHere = posInfo.find((q) => q.x === p.pos)?.best || 0;
+    if (lvl >= 3 && p.max > bestHere) r.push(`wäre bei uns sofort die Nr. 1 auf ${p.pos} (bisher ${st(bestHere)})`);
+    else if (lvl >= 3 && p.max < bestHere - 5) r.push("eher als Ergänzung");
+    if (lvl >= 4) { const v = E.valueOf(p); if (p.price < v * 0.9) r.push("unter Marktwert"); }
+    if (lvl >= 4 && p.age >= 31) r.push("eher kurzfristige Lösung");
+    return r.length ? r.join(", ") : pick(["solide Verstärkung", "gutes Gesamtpaket", "würde uns breiter machen"]);
+  };
+  if (lvl >= 3) {
+    const fill = market.filter((p) => p.pos === weakest.x && p.price <= h.cash * 0.6 && !recs.some((r) => r.p === p)).sort((a, b) => b.max - a.max)[0];
+    if (!recs.some((r) => r.p.pos === weakest.x)) lines.push(fill ? `Für ${E.POS_NAMES[weakest.x]} wäre <b>${esc(fill.name)}</b> (${fill.age} J., Stärke ${st(fill.max)}, ${eur(fill.price)}) eine Option.` : `Für ${E.POS_NAMES[weakest.x]} gibt der Markt heute nichts Bezahlbares her – dranbleiben.`);
+  }
+  return lines.map((l, i) => `<p class="small ${i ? "" : "muted"}" style="margin:${i ? "4px" : "0"} 0 4px">${l}</p>`).join("") +
+    (recs.length ? recs.map((r) => { const { p } = r; return `<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding:6px 0"><span><b>${esc(p.name)}</b>${natTag(p)} <span class="small muted">${p.pos}, ${p.age} J., Stärke ${st(p.max)}, Potenzial ${potTxt(h, p)}</span><br><span class="small">${why(r)}</span></span><span>${eur(p.price)} <button class="btn sm pri" data-sel="buy" data-v="${esc(p.id)}" ${p.price > h.cash ? "disabled" : ""}>Kaufen …</button></span></div>`; }).join("") : '<p class="muted">Heute keine bezahlbare Empfehlung.</p>');
 }
 function oppCard(c, t, m) {
   const oppId = m.h === t.id ? m.a : m.h;
