@@ -2,9 +2,10 @@
 // Alle Mitspieler berechnen aus denselben Daten (Welt + Tages-Seeds + Aktionen) denselben Spielstand.
 // Keine Math.random-Aufrufe: alle Zufallszahlen kommen aus Seeds.
 
-import { UEFA_CLUBS, UEFA_COUNTRIES, UEFA_QUOTA, UEFA_COMPS, GER_SEASON1 } from "./euro.js?v=202612092111";
-import { pickNat, natName, NATS } from "./names.js?v=202612092111";
-import { ROLES, SPORT_ROLES, ROLE_ORDER, staffSalary } from "./staff.js?v=202612092111";
+import { UEFA_CLUBS, UEFA_COUNTRIES, UEFA_QUOTA, UEFA_COMPS, GER_SEASON1 } from "./euro.js?v=202612092122";
+import { pickNat, natName, NATS } from "./names.js?v=202612092122";
+import { ROLES, SPORT_ROLES, ROLE_ORDER, staffSalary } from "./staff.js?v=202612092122";
+import { TAKTIK_L1, TAKTIK_L1_WINTER, TAKTIK_L1_TOP, TAKTIK_L1_BOTTOM, TAKTIK_CMP, TAKTIK_LAST, TAKTIK_PATTERN, TAKTIK_TRAIT, TAKTIK_TIP, rotate } from "./talk.js?v=202612092122";
 export const SEASON_DAYS = 35;          // 34 Spieltage + 1 Tag Saisonumbruch
 export const MATCHDAYS = 34;
 export const LEAGUE_SIZE = 18;
@@ -1539,33 +1540,20 @@ export function potEstimate(h, p) {
   const mid = p.pot * (1 + noise);
   return { lo: r2(Math.max(p.max, mid * (1 - spread))), hi: r2(Math.min(99.99, mid * (1 + spread))), exact: lvl === 5 };
 }
-// Taktiktrainer: Gegneranalyse
-const TAKTIK_L1 = [
-  (n) => `„${n} hat elf Spieler und einen Torwart. Ich würde sagen: Tore schießen, keine kassieren.“`,
-  (n) => `„Hab mir ${n} auf dem Handy angeschaut. Die laufen viel. Wir sollten auch laufen.“`,
-  (n) => `„Das Video hat dauernd geladen. Aber ich glaube, ${n} spielt von links nach rechts.“`,
-  (n) => `„${n} hat blaue Trikots. Oder war das das Auswärtstrikot? Egal, Hauptsache wir gewinnen.“`,
-  (n) => `„Gegen ${n} musst du einfach geil auf den Sieg sein. Mehr kann ich dazu nicht sagen.“`,
-  (n) => `„Mein Nachbar sagt, ${n} ist hinten anfällig. Mein Nachbar sagt aber auch, die Erde ist ein Pfannkuchen.“`,
-  (n) => `„Taktik gegen ${n}? Ball flach halten, hoch gewinnen.“`,
-  (n) => `„Ich hab gehört, deren Torwart hat am Wochenende Geburtstag gefeiert. Könnte unsere Chance sein.“`,
-  (n) => `„${n} ist ein unangenehmer Gegner. Glaub ich. Sind ja alle unangenehm.“`,
-  (n) => `„Ich hab drei Minuten von ${n} gesehen, dann war das Datenvolumen weg.“`,
-  (n) => `„Erste Halbzeit wichtig, zweite Halbzeit auch. Gegen ${n} besonders.“`,
-  (n) => `„Wenn wir mehr Tore schießen als ${n}, gewinnen wir. Das ist meine Analyse.“`,
-];
-const TAKTIK_CMP = {
-  strong: ["Die sind klar besser besetzt als wir.", "Auf dem Papier sind wir Außenseiter.", "Das wird ein dickes Brett.", "Da müssen wir über uns hinauswachsen."],
-  even: ["Das ist ein Spiel auf Augenhöhe.", "Tagesform entscheidet.", "Kann in beide Richtungen gehen.", "Ein echtes 50:50-Spiel."],
-  weak: ["Den Gegner sollten wir schlagen.", "Wir sind klarer Favorit – bloß nicht überheblich werden.", "Das ist eine Pflichtaufgabe.", "Wenn wir unser Spiel machen, gewinnen wir."],
-};
 // Taktiktrainer: Gegneranalyse – täglich wechselnde Aussagen, je Stufe genauer und ausführlicher
 export function opponentReport(S, c, oppId) {
   const h = c.h, lvl = sl(h, "taktik"); const o = S.teams.get(oppId) || tm(S, oppId);
   if (!lvl) return { lvl, text: "Kein Taktiktrainer – keine Gegneranalyse." };
   const rng = rngFrom("rep", c.id, oppId, S.gday || 0);
   const pick = (arr) => arr[Math.floor(rng() * arr.length)];
-  if (lvl === 1) return { lvl, text: pick(TAKTIK_L1)(o?.name || "Der Gegner") };
+  if (lvl === 1) {
+    const nm = o?.name || "Der Gegner", g = S.gday || 0;
+    const lg1 = o?.league ? S.leagues.get(o.league) : null;
+    let pos = -1, size = 0; if (lg1 && S.day > 3) { const tab = sortedTable(lg1); pos = tab.findIndex((r) => r.id === oppId); size = tab.length; }
+    const extra = pos === 0 ? TAKTIK_L1_TOP : pos >= 0 && pos === size - 1 ? TAKTIK_L1_BOTTOM : isWinter(S) ? TAKTIK_L1_WINTER : null;
+    const line = extra && rng() < 0.25 ? pick(extra) : rotate(TAKTIK_L1, rngFrom, "taktik:" + c.id, g);
+    return { lvl, text: line.replaceAll("{n}", nm) };
+  }
   const real = teamStrength(S, o), mine = humanXI(S, c).str;
   const spread = [0, 0, 0.15, 0.07, 0.03, 0][lvl];
   const est = real * (1 + (rng() - 0.5) * 2 * spread);
@@ -1577,7 +1565,7 @@ export function opponentReport(S, c, oppId) {
   if (lg) for (let d = S.day; d >= 1 && games.length < 5; d--) { const m = (lg.fixtures[d] || []).find((x) => x.gh != null && (x.h === oppId || x.a === oppId)); if (m) { const gf = m.h === oppId ? m.gh : m.ga, ga = m.h === oppId ? m.ga : m.gh; games.push({ gf, ga, home: m.h === oppId, vs: m.h === oppId ? m.a : m.h }); } }
   if (lvl === 2 && games.length) {
     const g = games[0], vs = tm(S, g.vs)?.name || "?";
-    out.notes.push(pick([`Im letzten Spiel gab's ein ${g.gf}:${g.ga} gegen ${vs}.`, `Hab Schnipsel vom ${g.gf}:${g.ga} gegen ${vs} gesehen.`, `Zuletzt: ${g.gf}:${g.ga} gegen ${vs}. Mehr Material hatte ich nicht.`]));
+    out.notes.push(pick(TAKTIK_LAST)(`${g.gf}:${g.ga}`, vs));
   }
   if (lvl >= 3 && lg) {
     out.form = games.map((g) => (g.gf > g.ga ? "S" : g.gf < g.ga ? "N" : "U"));
@@ -1586,30 +1574,25 @@ export function opponentReport(S, c, oppId) {
       out.notes.push(`Tabellenplatz ${pos + 1}, ${row.pts} Punkte, Tore ${row.gf}:${row.ga}.`);
       const pl = Math.max(1, row.p || games.length);
       const gfp = row.gf / pl, gap = row.ga / pl;
-      out.notes.push(pick(gap >= 2 ? ["Die Abwehr wackelt – früh draufgehen lohnt sich.", "Hinten kassieren sie viel. Wir müssen nur unsere Chancen nutzen."] :
-        gfp >= 2.2 ? ["Vorne brandgefährlich – Konzentration in der Rückwärtsbewegung.", "Die treffen fast immer. Kompakt stehen!"] :
-        gap <= 0.9 ? ["Defensiv sehr stabil – Geduld haben, Standards nutzen.", "Gegen die gibt's wenige Chancen. Die eine muss sitzen."] :
-        ["Kein auffälliges Muster – solide Mannschaft.", "Ausgeglichenes Team ohne große Schwächen."]));
+      out.notes.push(pick(gap >= 2 ? TAKTIK_PATTERN.leaky : gfp >= 2.2 ? TAKTIK_PATTERN.potent : gap <= 0.9 ? TAKTIK_PATTERN.solid : TAKTIK_PATTERN.plain));
     }
     const s = out.form.join("");
-    if (/^SSS/.test(s)) out.notes.push(pick(["Die kommen mit breiter Brust: drei Siege am Stück.", "Achtung, der Gegner ist im Lauf."]));
-    else if (/^NNN/.test(s)) out.notes.push(pick(["Die stecken in der Krise – drei Niederlagen in Folge.", "Beim Gegner brennt's. Früh treffen, dann kippt das."]));
+    if (/^SSS/.test(s)) out.notes.push(pick(TAKTIK_PATTERN.hot));
+    else if (/^NNN/.test(s)) out.notes.push(pick(TAKTIK_PATTERN.cold));
   }
   if (lvl >= 4) {
     const sq = aiSquad(S, o).slice().sort((a, b) => b.max - a.max);
     out.key = sq.slice(0, 3).map((p) => `${p.name} (${p.pos}, ${p.max.toFixed(1)})`);
     const xi = sq.slice(0, 11), avg = (k) => xi.reduce((s2, p) => s2 + (p.a?.[k] || 0), 0) / Math.max(1, xi.length);
     const zk = avg("zwk"), sp = avg("spd");
-    out.trait = zk > sp ? pick(["zweikampfstark, eher langsam – mit Tempo über die Flügel überlaufen", "robust, aber behäbig – schnelle Seitenwechsel tun ihnen weh"]) : pick(["schnell, aber anfällig in Zweikämpfen – robust dagegenhalten", "flink, aber leicht vom Ball zu trennen – körperlich dagegenhalten"]);
+    out.trait = pick(zk > sp ? TAKTIK_TRAIT.duel : TAKTIK_TRAIT.speed);
     const ages = sq.slice(0, 11).map((p) => p.age || 0), aAvg = ages.reduce((a, b) => a + b, 0) / Math.max(1, ages.length);
     if (aAvg >= 29.5) out.notes.push(`Alte Truppe (Schnitt ${aAvg.toFixed(1)} Jahre) – hinten raus fehlt oft die Puste.`);
     else if (aAvg && aAvg <= 23.5) out.notes.push(`Sehr junge Elf (Schnitt ${aAvg.toFixed(1)} Jahre) – frech, aber fehleranfällig.`);
   }
   if (lvl >= 5) {
     const home = games.filter((g) => g.home), away = games.filter((g) => !g.home);
-    out.tip = real > mine * 1.08 ? pick(["Empfehlung: defensiv stehen, auf Konter lauern, Aggressivität 4.", "Empfehlung: tief verteidigen, Räume eng machen, Intensität hoch und auf Standards hoffen."]) :
-      real < mine * 0.92 ? pick(["Empfehlung: offensiv auftreten, früh pressen.", "Empfehlung: Ball laufen lassen, hoch pressen – und Kräfte für die nächsten Spiele schonen (Rotation)."]) :
-      pick(["Empfehlung: normal spielen, die Standards entscheiden.", "Empfehlung: kompakt beginnen, nach 60 Minuten Tempo erhöhen."]);
+    out.tip = pick(real > mine * 1.08 ? TAKTIK_TIP.under : real < mine * 0.92 ? TAKTIK_TIP.over : TAKTIK_TIP.even);
     if (home.length + away.length >= 3) out.notes.push(`Zuletzt ${home.length} Heim- und ${away.length} Auswärtsspiele: ${home.reduce((a, g) => a + g.gf, 0)}:${home.reduce((a, g) => a + g.ga, 0)} zu Hause, ${away.reduce((a, g) => a + g.gf, 0)}:${away.reduce((a, g) => a + g.ga, 0)} auswärts.`);
   }
   return out;
