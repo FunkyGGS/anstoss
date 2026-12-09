@@ -77,6 +77,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .news div{font-size:13px;border-bottom:1px dashed var(--line);padding-bottom:5px}
 .note{background:var(--surface2);border:1px dashed var(--line);border-radius:6px;padding:9px 11px;font-size:13px;color:var(--muted)}
 .toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--head);color:var(--head-ink);padding:10px 16px;border-radius:8px;z-index:20;font-size:14px;max-width:92vw}
+.toast.err{background:#b42318;color:#fff;font-weight:600}.toast.ok{background:#1f7a3a;color:#fff}
 .center{min-height:70vh;display:grid;place-items:center}
 .auth{max-width:380px;width:100%}
 .auth input{width:100%;margin-bottom:8px}
@@ -89,6 +90,6 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 </head>
 <body>
 <div id="app"><div class="center"><div class="muted">Lade Spielwelt …</div></div></div>
-<script type="module" src="./app.js?v=202611221351"></script>
+<script type="module" src="./app.js?v=202612092051"></script>
 </body>
 </html>

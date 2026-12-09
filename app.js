@@ -1,6 +1,6 @@
-import * as E from "./engine.js?v=202611221351";
-import { backend, MODE, kickoff } from "./backend.js?v=202611221351";
-import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202611221351";
+import * as E from "./engine.js?v=202612092051";
+import { backend, MODE, kickoff } from "./backend.js?v=202612092051";
+import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612092051";
 
 const $app = document.getElementById("app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -111,15 +111,39 @@ function tick() {
   const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000), s = Math.floor((ms % 60000) / 1000);
   el.textContent = `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
+// Probelauf: Aktion auf einer Kopie des aktuellen Stands ausführen, um sofort zu sehen, ob sie klappt und was sie kostet.
+function dryRun(type, payload) {
+  const base = app.Slive; if (!base || !app.me || !app.seeds.length) return null;
+  try {
+    const T = structuredClone({ ...base, squadCache: new Map() });
+    const u = T.users.get(app.me); const lastOld = u?.news[u.news.length - 1];
+    const myClub = (S2) => [...S2.clubs.values()].find((x) => x.owner === app.me && x.h);
+    const cash0 = myClub(T)?.h.cash, wallet0 = u?.wallet;
+    const D = app.seeds.length - 1;
+    const ok = E.applyAction(T, { id: Number.MAX_SAFE_INTEGER, user_id: app.me, type, payload, eff_day: D + 1 }, app.members[app.me], E.hex32(app.seeds[D]));
+    const u2 = T.users.get(app.me);
+    const news = u2 ? u2.news.slice(lastOld ? u2.news.lastIndexOf(lastOld) + 1 : 0).map((n) => n.text) : [];
+    return { ok: ok !== false, news, cash0, cash1: myClub(T)?.h.cash, wallet0, wallet1: u2?.wallet };
+  } catch (e) { console.warn("Probelauf fehlgeschlagen", e); return null; }
+}
 async function act(type, payload = {}) {
   if (app.busy) return; app.busy = true;
-  try { await backend.submit(type, payload); await load(); toast(type === "rename" ? "Name geändert." : "Gespeichert – gilt ab dem nächsten Spieltag."); }
-  catch (e) { toast("Fehler: " + (e.message || e)); }
+  try {
+    const chk = type === "rename" ? null : dryRun(type, payload);
+    if (chk && !chk.ok) { toast(chk.news.find((t) => t.startsWith("Abgelehnt")) || "Abgelehnt: Diese Aktion ist gerade nicht möglich.", "err"); return; }
+    await backend.submit(type, payload); await load();
+    if (type === "rename") return toast("Name geändert.");
+    let msg = (chk?.news.length ? chk.news.join(" ") + " " : "Gespeichert. ");
+    if (chk && chk.cash0 != null && chk.cash1 != null && Math.round(chk.cash0) !== Math.round(chk.cash1)) msg += `Vereinskonto: ${eur(chk.cash0)} → ${eur(chk.cash1)}. `;
+    else if (chk && chk.wallet0 != null && chk.wallet1 != null && Math.round(chk.wallet0) !== Math.round(chk.wallet1)) msg += `Privatvermögen: ${eur(chk.wallet0)} → ${eur(chk.wallet1)}. `;
+    toast(msg + "Gilt ab dem nächsten Spieltag.", "ok");
+  }
+  catch (e) { toast("Fehler: " + (e.message || e), "err"); }
   finally { app.busy = false; }
 }
-function toast(msg) {
-  const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t);
-  setTimeout(() => t.remove(), 3200);
+function toast(msg, kind = "") {
+  const t = document.createElement("div"); t.className = "toast" + (kind ? " " + kind : ""); t.textContent = msg; document.body.appendChild(t);
+  setTimeout(() => t.remove(), kind === "err" ? 7000 : kind === "ok" ? 5000 : 3200);
 }
 
 // ------------------------------------------------------------ Anmeldung
