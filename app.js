@@ -1,6 +1,6 @@
-import * as E from "./engine.js?v=202612092056";
-import { backend, MODE, kickoff } from "./backend.js?v=202612092056";
-import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612092056";
+import * as E from "./engine.js?v=202612092111";
+import { backend, MODE, kickoff } from "./backend.js?v=202612092111";
+import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612092111";
 
 const $app = document.getElementById("app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -652,7 +652,7 @@ function oppCard(c, t, m) {
   let body;
   if (!r.lvl || r.lvl === 1) body = `<p class="small">${esc(r.text)}</p>`;
   else body = `<div class="kv"><label>Stärke Gegner</label><b>${r.spread ? "ca. " : ""}${st(r.est)}${r.spread ? ` <span class="small muted">±${Math.round(r.spread * 100)} %</span>` : ""}</b><label>Eigene Startelf</label><span>${st(r.mine)}</span>
-    ${r.form ? `<label>Form (zuletzt)</label><span>${r.form.join(" ") || "–"}</span>` : ""}${r.key ? `<label>Schlüsselspieler</label><span class="small">${r.key.map(esc).join("<br>")}</span><label>Profil</label><span class="small">${esc(r.trait)}</span>` : ""}${r.tip ? `<label>Tipp</label><b class="small">${esc(r.tip)}</b>` : ""}</div>`;
+    ${r.form ? `<label>Form (zuletzt)</label><span>${r.form.join(" ") || "–"}</span>` : ""}${r.key ? `<label>Schlüsselspieler</label><span class="small">${r.key.map(esc).join("<br>")}</span><label>Profil</label><span class="small">${esc(r.trait)}</span>` : ""}${r.tip ? `<label>Tipp</label><b class="small">${esc(r.tip)}</b>` : ""}</div>${(r.notes || []).map((n) => `<p class="small" style="margin:4px 0 0">${esc(n)}</p>`).join("")}`;
   return `<div class="card"><div class="lvl">Videoanalyse · ${esc(team(oppId).name)}</div>${r.lvl ? `<p class="small muted" style="margin:4px 0">${esc(c.h.staff.taktik.name)}, ${esc(ROLES.taktik.lv[r.lvl - 1][0])}</p>` : ""}${body}</div>`;
 }
 function vPersonal() {
