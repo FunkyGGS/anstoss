@@ -1,7 +1,7 @@
-import * as E from "./engine.js?v=202612100534";
-import { backend, MODE, kickoff } from "./backend.js?v=202612100534";
-import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612100534";
-import { SCOUT_L1, SCOUT_L1_WINTER, SCOUT_L1_WINDOW, SCOUT_L1_NOWINDOW, SCOUT_WEAK, SCOUT_REASON, SCOUT_REASON_L1, rotate } from "./talk.js?v=202612100534";
+import * as E from "./engine.js?v=202612101849";
+import { backend, MODE, kickoff } from "./backend.js?v=202612101849";
+import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612101849";
+import { SCOUT_L1, SCOUT_L1_WINTER, SCOUT_L1_WINDOW, SCOUT_L1_NOWINDOW, SCOUT_WEAK, SCOUT_REASON, SCOUT_REASON_L1, rotate } from "./talk.js?v=202612101849";
 
 const $app = document.getElementById("app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -208,8 +208,8 @@ function initials(name) { return name.replace(/[^A-Za-zÄÖÜäöüß0-9 ]/g, ""
 // ------------------------------------------------------------ Rahmen
 function render() {
   const c = myClub(); const u = meUser();
-  const tabs = c ? [["home", "Übersicht"], ["kader", "Kader"], ["aufstellung", "Aufstellungen"], ["transfer", "Transfers"], ["personal", "Personal"], ["verein", "Verein"], ["finanzen", "Finanzen"], ["statistik", "Statistik"], ["ligen", "Ligen"], ["pokale", "Pokale"], ["europa", "Europa"], ["erfolge", "Erfolge"], ["chat", "Chat" + unreadBadge()], ["spieler", "Mitspieler"]]
-    : [["start", "Start"], ["ligen", "Ligen"], ["pokale", "Pokale"], ["europa", "Europa"], ["erfolge", "Erfolge"], ["chat", "Chat" + unreadBadge()], ["spieler", "Mitspieler"]];
+  const tabs = c ? [["home", "Übersicht"], ["kader", "Kader"], ["aufstellung", "Aufstellungen"], ["transfer", "Transfers"], ["personal", "Personal"], ["verein", "Verein"], ["finanzen", "Finanzen"], ["statistik", "Statistik"], ["ligen", "Ligen"], ["pokale", "Pokale"], ["europa", "Europa"], ["erfolge", "Erfolge"], ["chat", "Chat" + unreadBadge()], ["spieler", "Mitspieler"], ["regeln", "Regeln"]]
+    : [["start", "Start"], ["ligen", "Ligen"], ["pokale", "Pokale"], ["europa", "Europa"], ["erfolge", "Erfolge"], ["chat", "Chat" + unreadBadge()], ["spieler", "Mitspieler"], ["regeln", "Regeln"]];
   if (!tabs.find((t) => t[0] === app.tab)) app.tab = tabs[0][0];
   const t = c ? E.firstTeam(S(), c) : null;
   const nd = nextDay();
@@ -232,7 +232,7 @@ function render() {
   </div></header><main class="wrap" id="main"></main>`;
   $app.querySelectorAll("nav button").forEach((b) => (b.onclick = () => { app.tab = b.dataset.tab; render(); }));
   const main = document.getElementById("main");
-  const view = { home: vHome, kader: vKader, transfer: vTransfer, verein: vVerein, personal: vPersonal, aufstellung: vAufstellung, europa: vEuropa, finanzen: vFinanzen, ligen: vLigen, pokale: vPokale, spieler: vSpieler, start: vStart, erfolge: vErfolge, chat: vChat, statistik: vStatistik }[app.tab];
+  const view = { home: vHome, kader: vKader, transfer: vTransfer, verein: vVerein, personal: vPersonal, aufstellung: vAufstellung, europa: vEuropa, finanzen: vFinanzen, ligen: vLigen, pokale: vPokale, spieler: vSpieler, start: vStart, erfolge: vErfolge, chat: vChat, statistik: vStatistik, regeln: vRegeln }[app.tab];
   main.innerHTML = view();
   bindActions(main);
   if (app.tab === "chat") bindChat(main);
@@ -343,7 +343,10 @@ function vHome() {
   const todo = [];
   if (!c.h.sponsor) todo.push("Sponsorvertrag für diese Saison unterschreiben (Verein).");
   if (!E.sl(c.h, "headcoach")) todo.push("Einen Headcoach einstellen (Personal) – ohne Headcoach leidet die Leistung.");
-  if (c.h.cash < 0) todo.push("Das Vereinskonto ist im Minus – Transfersperre, bis es wieder ausgeglichen ist. Spieler verkaufen, Kosten senken oder einen Kredit aufnehmen (Finanzen).");
+  if (c.h.cash < 0) todo.push("Transfersperre: Das Vereinskonto ist im Minus.");
+  // Drohende Verstöße meldet nur der Kassenwart – je nach Stufe vage oder mit klarer Empfehlung
+  for (const x of E.kasseHints(S(), c)) todo.push(`Kassenwart ${esc(c.h.staff.kasse.name)}: ${esc(x)}`);
+  if (E.ffpBanned(S(), c)) todo.push("Financial Fair Play: Transfersperre – keine Neuzugänge möglich.");
   for (const x of c.h.auflagen || []) todo.push(`Lizenzauflage: ${x.text}${x.due ? ` (Frist: ${x.due}. Spieltag, sonst Punktabzug)` : ""}.`);
   const injN = c.h.players.filter((p) => p.inj).length; const tired = c.h.players.filter((p) => !p.inj && p.fit < 50).length;
   if (injN) todo.push(`${injN} Spieler verletzt oder krank – siehe Kader.`);
@@ -462,7 +465,7 @@ function ctPanel(p, mode, h) {
   const clause = !!app.sel.ctClause;
   const bmode = mode === "buy" ? (app.sel.buyMode || "buy") : null;
   const canLoan = mode === "buy" && p.from && p.age <= 23;
-  const offers = E.contractOffers(p, bmode === "loan" ? 1 : Math.min(yrs, maxY), clause && bmode !== "loan");
+  const offers = E.contractOffers(p, bmode === "loan" ? 1 : Math.min(yrs, maxY), clause && bmode !== "loan", E.clubLevel(S(), myClub()));
   const until = mode === "buy" ? E.ctUntil(S(), Math.min(yrs, maxY)) : Math.max(p.ct?.until ?? S().season, S().season - 1 + (S().day > 17 ? 1 : 0)) + Math.min(yrs, maxY);
   const bon = (b) => b ? `${eur(b.app)} je Einsatz · ${eur(b.duel)} je gew. Zweikampf · ${eur(b.ast)} je Vorlage · ${eur(b.goal)} je Tor` : "keine Prämien";
   const win = E.transferWindow(S());
@@ -771,6 +774,69 @@ function buildingsCard(c) {
   return `<div class="card" style="grid-column:1/-1"><h3>Gebäude</h3>${Object.keys(E.BUILDINGS).map(one).join("")}
     <p class="small muted">Gebäude wirken ab dem nächsten Spieltag und ergänzen das passende Personal. Die Gesamtwirkung aus Personal und Gebäude ist gedeckelt (z. B. höchstens −40 % Verletzungsrisiko). Größere Gebäude lohnen sich erst in höheren Ligen – eine zu große Stufe kostet mehr Unterhalt, als sie einbringt. Der Unterhalt läuft über „Unterhalt Gelände“. Zurückbauen ist kostenlos, bringt aber kein Geld zurück.</p></div>`;
 }
+// ------------------------------------------------------------ Regelwerk: alles auf einen Blick
+function vRegeln() {
+  const n = (x) => (x === Infinity ? "unbegrenzt" : x.toLocaleString("de-DE"));
+  const sec = (k) => `<details class="card" ${k === 0 ? "open" : ""}><summary><b>`;
+  const lic = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((L) => { const R = E.STADIUM_REQ[L]; return `<tr><td>${esc(E.LV[L].name)}</td><td>${R ? n(R.cap) : "–"}</td><td>${R ? n(R.sitz) : "–"}</td><td>${R ? esc(E.LIGHT[R.light][0]) : "–"}</td><td>${E.SEC_REQ[L]} – ${esc(E.SECURITY[E.SEC_REQ[L]][0])}</td><td>${L <= E.FFP_FROM ? "ja" : "nein"}</td></tr>`; }).join("");
+  const wage = [1, 2, 3, 4, 5, 6, 7, 8].map((L) => `<tr><td>${esc(E.LV[L].name)}${L === 8 ? " und tiefer" : ""}</td><td>×${String(E.WAGE_LF[L]).replace(".", ",")}</td><td>${eur(E.wageOf(Math.round(E.levelMid(L)), L))}</td></tr>`).join("");
+  const secT = E.SECURITY.map((x, i) => i ? `<tr><td>${i} – ${esc(x[0])}</td><td>${n(E.SEC_CAP[i])}</td><td>${eur(E.SEC_COST[i])}</td></tr>` : "").join("");
+  const S0 = (t, body, open = false) => `<details class="card" style="grid-column:1/-1"${open ? " open" : ""}><summary><b>${t}</b></summary><div style="margin-top:8px">${body}</div></details>`;
+  const ul = (a) => `<ul class="small" style="margin:4px 0 0 18px;padding:0">${a.map((x) => `<li style="margin:3px 0">${x}</li>`).join("")}</ul>`;
+  return `<div class="grid">
+  <div class="card" style="grid-column:1/-1"><h3>Regeln</h3><p class="small muted">Alle Regeln des Spiels auf einen Blick. Tippe auf einen Abschnitt, um ihn aufzuklappen.</p></div>
+  ${S0("1. Spielablauf", ul([
+    "Jeder Kalendertag ist ein Spieltag – Anpfiff ist um 18:00 Uhr.",
+    "Alles, was du vor 18:00 Uhr machst, gilt für den Spieltag am selben Abend; danach gilt es ab dem nächsten Spieltag.",
+    `Eine Saison hat ${E.MATCHDAYS} Spieltage plus einen Tag Saisonumbruch (Jahresabschluss, Auf- und Abstieg).`,
+    `Transferfenster: Sommer Spieltag ${E.WINDOWS.sommer[0]}–${E.WINDOWS.sommer[1]}, Winter Spieltag ${E.WINDOWS.winter[0]}–${E.WINDOWS.winter[1]}.`,
+    "Jede Person führt genau einen Verein – als Gründer (Start in der untersten Kreisklasse) oder als Investor (Kauf eines Vereins ab der 5. Liga abwärts).",
+  ]), true)}
+  ${S0("2. Kader, Verträge und Gehälter", ul([
+    "Kader: mindestens 14, höchstens 30 Spieler.",
+    `Vertragsarten: ${Object.values(E.CT_KINDS).join(", ")}. Leistungsverträge zahlen Prämien für Einsätze, Zweikämpfe, Vorlagen und Tore – pro Spiel höchstens etwa ein Fünfzehntel des Jahresfixums.`,
+    "Unzufriedene Spieler verlängern nicht. Verträge laufen zum Saisonende aus – dann geht der Spieler ablösefrei.",
+    "Vereinslose Spieler wechseln höchstens zwei Ligen unter ihr Niveau (Routiniers ab 32 Jahren drei).",
+    "Gehälter richten sich nach der Stärke des Spielers und der Liga des Vereins: Je höher die Liga, desto mehr muss gezahlt werden. Topspieler sind auf dem Transfermarkt überproportional teuer.",
+  ]) + `<div class="scroll" style="margin-top:8px"><table><thead><tr><th>Liga</th><th>Gehaltsfaktor</th><th>Jahresgehalt eines ligatypischen Spielers</th></tr></thead><tbody>${wage}</tbody></table></div>`)}
+  ${S0("3. Aufstieg und Lizenz", ul([
+    "Wer sportlich aufsteigt, braucht die Lizenz der höheren Liga: Stadionkapazität, Sitzplätze, Flutlicht und Ordnungsdienst. Fehlt etwas, bleibt der Verein trotz Aufstiegsplatz in seiner Liga.",
+    "Ab der Regionalliga muss das Konto für den Aufstieg zusätzlich im Plus sein.",
+    "An die Lizenz denkt nur der Präsident – je höher seine Stufe, desto früher und genauer (Stufe 4: 10 % Nachlass auf Stadionbauten, Stufe 5: erledigt die Ausbauten auf Wunsch selbst).",
+    "Im Amateurbereich übernehmen Kommune und Landessportbund 50 % der Kosten für Plätze und Flutlicht.",
+  ]) + `<div class="scroll" style="margin-top:8px"><table><thead><tr><th>Liga</th><th>Plätze</th><th>Sitzplätze</th><th>Flutlicht</th><th>Ordnungsdienst</th><th>Fair Play</th></tr></thead><tbody>${lic}</tbody></table></div>`)}
+  ${S0("4. Finanzen, Kredite und Lizenzauflagen", ul([
+    "Vereinseigentum (Plätze, Flutlicht, Tribünen, Gebäude, Catering) hat einen Zeitwert. 60 % davon erkennt die Bank als Sicherheit an (Beleihungswert).",
+    "Kreditrahmen = halber Jahresumsatz + Beleihungswert − laufende Kredite. Zins und Tilgung werden täglich abgebucht.",
+    "Ist das Konto im Minus, gilt eine <b>Transfersperre</b>, bis es wieder ausgeglichen ist.",
+    `Beim <b>Jahresabschluss</b> prüft der Verband: Ist das Konto im Minus, muss es bis zum ${E.AUFLAGE_LIQ_DAY}. Spieltag ausgeglichen werden. Ist das Eigenkapital negativ, muss es bis Saisonende um ein Viertel verbessert werden.`,
+    "Punktabzug gibt es nur, wenn eine Auflage nicht fristgerecht erfüllt wird: 3 Punkte, ab der 3. Liga 6 Punkte.",
+  ]))}
+  ${S0("5. Financial Fair Play", ul([
+    `Gilt ab der ${esc(E.LV[E.FFP_FROM].name)} aufwärts.`,
+    `Kaderkosten (Spielergehälter, Prämien und Ablösen – verteilt auf drei Jahre) dürfen höchstens ${Math.round(E.FFP_LIMIT * 100)} % der Einnahmen betragen. Als Einnahmen zählen mindestens die ligaüblichen Einnahmen.`,
+    "Investoren-Einlagen und Kredite zählen <b>nicht</b> als Einnahmen. Investorengeld darf aber frei in Stadion, Gebäude, Jugend und Personal fließen.",
+    "Geprüft wird beim Jahresabschluss. Strafen: über 70 % Geldstrafe (50 % der Überschreitung) · über 80 % Geldstrafe in voller Höhe der Überschreitung und Transfersperre im Sommer, im Wiederholungsfall 3 Punkte Abzug · über 90 % das 1,5-Fache der Überschreitung, Transfersperre für die ganze Saison, 4 Punkte Abzug (ab der 3. Liga 6) und Ausschluss vom Europapokal.",
+  ]))}
+  ${S0("6. Sicherheit", ul([
+    "Kommen mehr Zuschauer, als der Ordnungsdienst betreuen kann, gibt es eine Ordnungsstrafe (3 € je Zuschauer zu viel).",
+    "Ist der Ordnungsdienst deutlich überfordert, kann es zu Ausschreitungen kommen: Geldstrafe und ein Geisterspiel ohne Einnahmen.",
+    "Punktabzug (2 Punkte) nur bei einem zweiten Vorfall in derselben Saison und wenn der Ordnungsdienst unter der Lizenzstufe liegt.",
+  ]) + `<div class="scroll" style="margin-top:8px"><table><thead><tr><th>Stufe</th><th>betreut bis</th><th>Kosten/Saison</th></tr></thead><tbody>${secT}</tbody></table></div>`)}
+  ${S0("7. Personal und Gebäude", ul([
+    "Personal und Gebäude ergänzen sich, die Gesamtwirkung ist aber gedeckelt: Verletzungsrisiko höchstens −40 %, Ausfallzeit höchstens −45 %, Fitnessverlust höchstens −20 %, Erholung höchstens +40 %.",
+    "Fanshop und Parkplätze wirken je Stufe nur bis zu einer bestimmten Zuschauerzahl. Größere Stufen lohnen sich erst in höheren Ligen.",
+    "Gebäude kosten Unterhalt. Zurückbauen ist kostenlos, bringt aber kein Geld zurück.",
+  ]))}
+  ${S0("8. Wer warnt wovor?", ul([
+    "<b>Präsident:</b> fehlende Voraussetzungen für die Lizenz der höheren Liga.",
+    "<b>Kassenwart:</b> drohende Verstöße gegen Financial Fair Play, Liquidität, Eigenkapital und Ordnungsdienst – Stufe 1 ahnt nur, dass etwas falsch läuft, Stufe 5 nennt Zahlen, Folgen und eine Empfehlung.",
+    "<b>Scout:</b> Schwachstellen im Kader und passende Spieler auf dem Markt.",
+    "<b>Taktiktrainer:</b> Analyse des nächsten Gegners.",
+    "<b>Verband:</b> erteilte Auflagen, Strafen und Sperren erscheinen immer – auch ohne Personal.",
+  ]))}
+  </div>`;
+}
 function secLicense(i) { const lv = Object.keys(E.SEC_REQ).map(Number).filter((L) => L <= 11 && E.SEC_REQ[L] <= i); return lv.length ? E.LV[Math.min(...lv)].name : "–"; }
 function venueList(act, list, cur, info) {
   return list.map(([n, d], i) => `<div style="display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--line)${i === cur ? ";background:var(--accent-soft)" : ""}">
@@ -818,6 +884,11 @@ function vFinanzen() {
   <div class="card"><h3>Ausgaben</h3><table><tbody>${list(h.ledger.out)}<tr><td><b>Summe</b></td><td class="r"><b>${eur(tout)}</b></td></tr></tbody></table></div></div>
   <div class="card" style="margin-top:14px"><h3>Ergebnis laufende Saison: <span class="${tin - tout >= 0 ? "ok" : "crit"}">${eur(tin - tout)}</span></h3>
     ${E.LV[L].tv ? `<p class="small">TV-Gelder: Faktor <b>${(h.tvFactor || 1).toFixed(2)}</b> aus der Fünfjahreswertung (Platzierungen der letzten Spielzeiten, die jüngste zählt am meisten).</p>` : ""}
+    ${(() => { const f = E.ffpStatus(S(), c), pct = Math.round(f.ratio * 100), cls = f.ratio > 0.8 ? "crit" : f.ratio > 0.7 ? "warn" : "";
+      return `<p class="small"><b>Financial Fair Play</b> – Kaderkosten (Gehälter, Prämien, Ablösen über 3 Jahre verteilt) dürfen höchstens ${Math.round(E.FFP_LIMIT * 100)} % der Einnahmen betragen. Investoren-Einlagen und Kredite zählen nicht als Einnahmen – sie dürfen aber in Stadion, Gebäude, Jugend und Personal fließen.<br>
+      Hochrechnung diese Saison: Kaderkosten ${eur(f.cost)} bei Einnahmen ${eur(f.base)} → <b class="${cls}">${pct} %</b> (Grenze ${eur(f.limit)}).
+      ${h.ffpBan && h.ffpBan.season >= S().season ? `<br><span class="crit">Transfersperre ${h.ffpBan.scope === "sommer" ? "in der Sommer-Transferperiode" : "für die gesamte Saison"} ${h.ffpBan.season}.</span>` : ""}
+      <br><span class="muted">Strafen beim Jahresabschluss: über 70 % Geldstrafe · über 80 % höhere Strafe und Transfersperre im Sommer (im Wiederholungsfall 3 Punkte Abzug) · über 90 % 1,5-fache Strafe, Transfersperre für die ganze Saison, Punktabzug und Ausschluss vom Europapokal.</span></p>`; })()}
     <p class="small">Lizenzierung: Beim Jahresabschluss prüft der Verband Liquidität (Konto im Plus) und Eigenkapital. Wer das nicht erfüllt, bekommt Auflagen mit Frist – Punktabzug (${L <= 3 ? 6 : 3} Punkte) gibt es nur, wenn eine Frist verpasst wird.${(h.auflagen || []).length ? `<br><b class="warn">Offene Auflagen:</b> ${(h.auflagen || []).map((x) => esc(x.text)).join("; ")}.` : ""}${h.penaltyShown ? ` <span class="crit">Diese Saison: ${h.penaltyShown} Punkte Abzug.</span>` : ""}</p>
     ${L <= 2 ? '<p class="small">Financial Fair Play (Europapokal): Gehälter, Prämien und Ablösen über 75 % der Einnahmen kosten eine Geldstrafe, über 90 % den Startplatz.</p>' : ""}</div>
   <div class="grid g2" style="margin-top:14px">

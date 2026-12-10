@@ -145,7 +145,7 @@ export const ROLES = {
     ],
   },
   kasse: {
-    name: "Kassenwart", area: "Wirtschaft", w: 0.6, effect: "Gibt Tipps für die Eintrittspreise und senkt die Verwaltungskosten. Auf Wunsch legt er die Preise selbst fest – je höher die Stufe, desto näher am optimalen Erlös.",
+    name: "Kassenwart", area: "Wirtschaft", w: 0.6, effect: "Gibt Tipps für die Eintrittspreise, senkt die Verwaltungskosten und warnt vor drohenden Regelverstößen (Financial Fair Play, Liquidität, Eigenkapital, Ordnungsdienst): Stufe 1 ahnt nur, dass etwas nicht stimmt, Stufe 5 nennt Zahlen, Folgen und eine klare Empfehlung. Auf Wunsch legt er die Preise selbst fest – je höher die Stufe, desto näher am optimalen Erlös.",
     lv: [
       ["Der Schuhkarton-Buchhalter", "Führt die Vereinskasse in einem Schuhkarton, Belege stehen auf Bierdeckeln. Seine Preistipps kommen aus dem Bauch – meistens aus dem vollen."],
       ["Der Sparkassen-Rentner", "40 Jahre am Schalter, zählt das Wechselgeld dreimal und weiß immerhin, ob der Eintritt eher rauf oder runter muss."],

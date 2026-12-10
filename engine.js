@@ -2,10 +2,10 @@
 // Alle Mitspieler berechnen aus denselben Daten (Welt + Tages-Seeds + Aktionen) denselben Spielstand.
 // Keine Math.random-Aufrufe: alle Zufallszahlen kommen aus Seeds.
 
-import { UEFA_CLUBS, UEFA_COUNTRIES, UEFA_QUOTA, UEFA_COMPS, GER_SEASON1 } from "./euro.js?v=202612100534";
-import { pickNat, natName, NATS } from "./names.js?v=202612100534";
-import { ROLES, SPORT_ROLES, ROLE_ORDER, staffSalary } from "./staff.js?v=202612100534";
-import { TAKTIK_L1, TAKTIK_L1_WINTER, TAKTIK_L1_TOP, TAKTIK_L1_BOTTOM, TAKTIK_CMP, TAKTIK_LAST, TAKTIK_PATTERN, TAKTIK_TRAIT, TAKTIK_TIP, rotate } from "./talk.js?v=202612100534";
+import { UEFA_CLUBS, UEFA_COUNTRIES, UEFA_QUOTA, UEFA_COMPS, GER_SEASON1 } from "./euro.js?v=202612101849";
+import { pickNat, natName, NATS } from "./names.js?v=202612101849";
+import { ROLES, SPORT_ROLES, ROLE_ORDER, staffSalary } from "./staff.js?v=202612101849";
+import { TAKTIK_L1, TAKTIK_L1_WINTER, TAKTIK_L1_TOP, TAKTIK_L1_BOTTOM, TAKTIK_CMP, TAKTIK_LAST, TAKTIK_PATTERN, TAKTIK_TRAIT, TAKTIK_TIP, rotate } from "./talk.js?v=202612101849";
 export const SEASON_DAYS = 35;          // 34 Spieltage + 1 Tag Saisonumbruch
 export const MATCHDAYS = 34;
 export const LEAGUE_SIZE = 18;
@@ -131,7 +131,7 @@ export function squadRoles(h) {
   return role;
 }
 function moodDaily(S, c, daySeed, playedDay, result) {
-  const h = c.h; const role = squadRoles(h);
+  const h = c.h; const role = squadRoles(h), CL = clubLevel(S, c);
   const cap = h.players.find((p) => p.id === h.captain);
   let unhappy = 0;
   for (const p of h.players) {
@@ -144,7 +144,7 @@ function moodDaily(S, c, daySeed, playedDay, result) {
       else if (p.played) d += 1.2; else if (p.age >= 21) d -= 0.25;
     }
     if (result > 0) d += 0.5; else if (result < 0) d -= 0.5;
-    if (p.ct && !p.loan && p.wage < 0.75 * contractDemand(p, 1)) { d -= 0.3; why.push("Gehalt"); }
+    if (p.ct && !p.loan && p.wage < 0.75 * contractDemand(p, 1, CL)) { d -= 0.3; why.push("Gehalt"); }
     if (p.ct && !p.loan && p.ct.until <= S.season && S.day >= 20) { d -= 0.3; why.push("Vertragszukunft"); }
     if (p.id === h.captain) { d += 0.2; if (playedDay && avail && !p.played) { d -= 1; why.push("Kapitän auf der Bank"); } }
     p.mood = r2(clamp(p.mood + d, 0, 100));
@@ -235,6 +235,97 @@ export function creditRate(S, c) {
   const L = Math.min(firstTeam(S, c).level, 11);
   return r2((L <= 2 ? 0.045 : L <= 4 ? 0.06 : 0.075) + (c.h.cash < 0 ? 0.02 : 0));
 }
+// ---------------------------------------------------------------- Financial Fair Play (Kaderkostenquote nach UEFA-Vorbild)
+// Kaderkosten = Spielergehälter + Prämien + Ablösen (über 3 Saisons abgeschrieben); Einnahmen ohne Investoren-Einlagen und Kredite.
+export const FFP_LIMIT = 0.7;
+export const FFP_FROM = 4;   // gilt ab Regionalliga aufwärts (Amateurligen sind frei)
+export const typicalRevenue = (L) => LV[L].sponsor + LV[L].tv + LV[L].att * LV[L].price * 17;
+export function ffpStatus(S, c, led = c.h.ledger, final = false) {
+  const h = c.h, L = Math.min(firstTeam(S, c).level, 11);
+  const rev = Object.entries(led.in).reduce((a, [k, v]) => a + (k === "Einlagen Investor" || k === "Kredite" ? 0 : v), 0);
+  const hist = (h.trHist || []).filter((x) => x.season >= S.season - 2 && x.season < S.season);
+  const amort = (hist.reduce((a, x) => a + x.out, 0) + (led.out["Transfers"] || 0)) / 3;
+  const cost = (led.out["Gehälter Spieler"] || 0) + (led.out["Prämien Spieler"] || 0) + amort;
+  // Hochrechnung aufs ganze Jahr, solange die Saison läuft
+  const f = final ? 1 : Math.max(1, SEASON_DAYS / Math.max(1, Math.min(S.day, SEASON_DAYS)));
+  const base = Math.max(rev * f, typicalRevenue(L));   // Untergrenze: ligaübliche Einnahmen – kleine/neue Vereine werden nicht erdrosselt
+  return { rev: eur(rev * f), cost: eur(cost * f), base: eur(base), limit: eur(base * FFP_LIMIT), ratio: cost * f / Math.max(1, base) };
+}
+function ffpAssess(S, c) {
+  const h = c.h, t = firstTeam(S, c), st = ffpStatus(S, c, h.ledger, true);
+  h.trHist = [...(h.trHist || []), { season: S.season, out: h.ledger.out["Transfers"] || 0 }].slice(-3);
+  if (t.level > FFP_FROM) { h.ffpLast = null; return; }
+  const prev = (h.ffpHist || []).filter((x) => x.season >= S.season - 2 && x.ratio > 0.8).length;
+  h.ffpHist = [...(h.ffpHist || []), { season: S.season, ratio: st.ratio }].slice(-3);
+  h.ffpLast = { season: S.season, ...st };
+  if (st.ratio <= FFP_LIMIT) return;
+  const over = st.cost - st.limit, pct = Math.round(st.ratio * 100);
+  let fine = 0, ban = null, pts = 0;
+  if (st.ratio <= 0.8) fine = over * 0.5;
+  else if (st.ratio <= 0.9) { fine = over; ban = "sommer"; if (prev) pts = 3; }
+  else { fine = over * 1.5; ban = "saison"; pts = t.level <= 3 ? 6 : 4; }
+  fine = eur(fine);
+  ledger(h, "out", "Strafen & Auflagen", fine);
+  if (ban) h.ffpBan = { season: S.season + 1, scope: ban };
+  if (pts) h.penalty = (h.penalty || 0) + pts;
+  userNews(S, c.owner, `Financial Fair Play: Kaderkosten bei ${pct} % der Einnahmen (erlaubt ${Math.round(FFP_LIMIT * 100)} %). Strafe ${fmt(fine)}${ban ? `, Transfersperre ${ban === "sommer" ? "für die Sommer-Transferperiode" : "für die gesamte nächste Saison"}` : ""}${pts ? `, ${pts} Punkte Abzug zum Start der nächsten Saison${prev && ban === "sommer" ? " (Wiederholungsfall)" : ""}` : ""}.`);
+  news(S, `Financial Fair Play: ${c.name} wird sanktioniert (Kaderkosten ${pct} % der Einnahmen)${pts ? `, −${pts} Punkte` : ""}.`);
+}
+export function ffpBanned(S, c) {
+  const b = c.h?.ffpBan; if (!b || b.season !== S.season) return false;
+  return b.scope === "saison" || S.day <= WINDOWS.sommer[1];
+}
+
+// Kassenwart: erkennt drohende Regelverstöße – je besser, desto früher, genauer und mit Handlungsempfehlung
+export function kasseHints(S, c) {
+  const h = c.h, lvl = sl(h, "kasse"); if (!lvl) return [];
+  const t = firstTeam(S, c), L = Math.min(t.level, 11), out = [];
+  const found = [];   // {sev 0..1, area, lines[5]}
+  // 1) Financial Fair Play
+  if (L <= FFP_FROM && S.day >= 3) {
+    const f = ffpStatus(S, c), pct = Math.round(f.ratio * 100), over = eur(f.cost - f.limit);
+    const top = h.players.filter((p) => !p.loan).sort((a, b) => b.wage - a.wage)[0];
+    if (f.ratio > [0, 0.85, 0.78, 0.72, 0.7, 0.65][lvl]) found.push({ area: "Gehälter", lines: [null, null,
+      "„Irgendwas stimmt mit unseren Spielergehältern nicht – der Verband guckt da genau hin.“",
+      `„Financial Fair Play: Unsere Kaderkosten liegen hochgerechnet bei ${pct} % der Einnahmen, erlaubt sind ${Math.round(FFP_LIMIT * 100)} %.“`,
+      `„Financial Fair Play: Kaderkosten bei ${pct} % (erlaubt ${Math.round(FFP_LIMIT * 100)} %). Beim Jahresabschluss drohen ${f.ratio > 0.9 ? "hohe Strafe, Transfersperre für die ganze Saison und Punktabzug" : f.ratio > 0.8 ? "Geldstrafe und Transfersperre im Sommer" : "eine Geldstrafe"}.“`,
+      `„Financial Fair Play: hochgerechnet ${pct} % (erlaubt ${Math.round(FFP_LIMIT * 100)} %)${over > 0 ? ` – wir liegen ${fmt(over)} über der Grenze` : " – wir nähern uns der Grenze"}. Empfehlung: keine teuren Neuzugänge${top ? `, eventuell ${top.name} (${fmt(top.wage)} Gehalt) abgeben` : ""} oder Einnahmen steigern (Sponsor, Eintritt, Fanshop). Investoren-Geld zählt nicht als Einnahme.“`] });
+  }
+  // 2) Liquidität
+  const debtLine = (lim) => lim > 0 ? `einen Kredit bis ${fmt(lim)} aufnehmen` : "Spieler verkaufen";
+  if (h.cash < 0) found.push({ area: "Kasse", lines: [null, null,
+    "„Die Kasse ist leer. Ich glaube, da gibt's Ärger mit dem Verband.“",
+    `„Unser Konto steht bei ${fmt(h.cash)} – solange es im Minus ist, dürfen wir keine Spieler kaufen.“`,
+    `„Konto bei ${fmt(h.cash)}: Transfersperre. Sind wir zum Jahresabschluss noch im Minus, gibt es eine Lizenzauflage – und bis zum ${AUFLAGE_LIQ_DAY}. Spieltag Punktabzug, wenn wir es nicht ausgleichen.“`,
+    `„Konto bei ${fmt(h.cash)}: Transfersperre, zum Saisonende droht eine Lizenzauflage. Empfehlung: ${debtLine(creditLimit(S, c))}, laufende Kosten senken (Personal, Prämienverträge) oder einen Spieler abgeben.“`] });
+  else if (lvl >= 5 && S.day >= 5 && S.day <= MATCHDAYS) {
+    const res = Object.values(h.ledger.in).reduce((a, b) => a + b, 0) - (h.ledger.in["Einlagen Investor"] || 0) - (h.ledger.in["Kredite"] || 0) - Object.values(h.ledger.out).reduce((a, b) => a + b, 0) + (h.ledger.out["Investitionen"] || 0) + (h.ledger.out["Transfers"] || 0);
+    const proj = h.cash + res / S.day * (SEASON_DAYS - S.day);
+    if (proj < 0) found.push({ area: "Kasse", lines: [null, null, null, null, null, `„Vorschau: Bei gleichem Verlauf stehen wir zum Saisonende bei etwa ${fmt(proj)} – das gäbe eine Lizenzauflage. Empfehlung: jetzt gegensteuern, z. B. ${debtLine(creditLimit(S, c))} oder Kosten senken.“`] });
+  }
+  // 3) Eigenkapital
+  const eq = equityOf(S, c);
+  if (eq < 0 && lvl >= 2) found.push({ area: "Bilanz", lines: [null, null,
+    "„In unserer Bilanz steht ein Minus vor dem Eigenkapital. Das klingt nicht gut, oder?“",
+    `„Unser Eigenkapital ist negativ (${fmt(eq)}). Beim Jahresabschluss gibt es dafür eine Lizenzauflage.“`,
+    `„Eigenkapital ${fmt(eq)}: Zum Jahresabschluss droht eine Auflage – wird sie nicht erfüllt, gibt es Punktabzug.“`,
+    `„Eigenkapital ${fmt(eq)}: Empfehlung: Schulden tilgen statt neue Kredite, in Bauten investieren (zählen als Vermögen) oder eine Investoren-Einlage.“`] });
+  // 4) Ordnungsdienst
+  const cap = SEC_CAP[h.sec ?? 5];
+  if ((h.lastAtt || 0) > cap && lvl >= 1) {
+    const need = SEC_CAP.findIndex((x) => x >= h.lastAtt);
+    found.push({ area: "Ordnungsdienst", lines: [null, null,
+      "„Beim letzten Heimspiel waren zu wenig Ordner da. Der Verband war nicht begeistert.“",
+      `„Beim letzten Heimspiel kamen ${h.lastAtt} Zuschauer, unser Ordnungsdienst schafft nur ${cap}.“`,
+      `„${h.lastAtt} Zuschauer bei ${cap} Ordnungsdienst-Kapazität: Das kostet Ordnungsstrafen – und bei Ausschreitungen drohen Geisterspiele.“`,
+      `„${h.lastAtt} Zuschauer bei ${cap} Kapazität. Empfehlung: Sicherheitsdienst auf „${SECURITY[need > 0 ? need : SECURITY.length - 1][0]}“ erhöhen (${fmt(SEC_COST[need > 0 ? need : SEC_COST.length - 1])}/Saison).“`] });
+  }
+  if (!found.length) return [];
+  if (lvl === 1) return ["„Ich glaube, wir machen da was falsch. Kennt jemand die Regeln?“"];
+  for (const x of found) if (x.lines[lvl]) out.push(x.lines[lvl]);
+  return out;
+}
+
 export const AUFLAGE_LIQ_DAY = 10;
 const auflageTarget = (x) => x.k === "eq" ? eur(x.start * 0.75) : 0;
 export function auflageOk(S, c, x) { return x.k === "liq" ? c.h.cash >= 0 : equityOf(S, c) >= auflageTarget(x); }
@@ -328,13 +419,13 @@ function expectedEvents(p) {
   const pos = p.pos;
   return { apps: EXP_APPS, zw: EXP_APPS * DUEL_BASE[pos] * (p.a.zwk / 60), as: EXP_APPS * 0.09 * (ASSIST_W[pos] ?? 1) * ((p.a.pas + p.a.vis) / 120), g: EXP_APPS * 0.07 * (SCORE_W[pos] ?? 1) * ((p.a.abs + 20) / 80) };
 }
-export function contractDemand(p, years) {
-  const base = wageOf(p.max) * (1 + Math.max(0, (p.pot || p.max) - p.max) / 60);
+export function contractDemand(p, years, L = 8) {
+  const base = wageOf(p.max, L) * (1 + Math.max(0, (p.pot || p.max) - p.max) / 60);
   const yf = p.age >= 31 ? 1 + 0.05 * (years - 1) : p.age <= 23 ? 1 - 0.02 * (years - 1) : 1 + 0.02 * (years - 1);
   return base * yf;
 }
-export function contractOffers(p, years, clause = false) {
-  const D = contractDemand(p, years) * (clause ? 0.92 : 1), e = expectedEvents(p);
+export function contractOffers(p, years, clause = false, L = 8) {
+  const D = contractDemand(p, years, L) * (clause ? 0.92 : 1), e = expectedEvents(p);
   return Object.keys(CT_KINDS).map((kind) => {
     const [fix, bon] = CT_SPLIT[kind];
     const pool = D * bon;
@@ -345,20 +436,24 @@ export function contractOffers(p, years, clause = false) {
 }
 export function ctUntil(S, years) { return S.season + years - 1 + (S.day > 17 ? 1 : 0); }
 function setContract(p, o, until) { p.ct = { kind: o.kind, until, base: o.base, bonus: o.kind === "fest" ? null : o.bonus }; p.wage = o.base; }
-function ensureContract(S, p) {
+function ensureContract(S, p, L = 8) {
   if (p.ct) return;
-  const o = contractOffers(p, 1).find((x) => x.kind === "fest");
-  setContract(p, { ...o, base: p.wage || o.base }, S.season + (hash32("ct:" + p.id) % 3));
+  const o = contractOffers(p, 1, false, L).find((x) => x.kind === "fest");
+  setContract(p, { ...o, base: (WAGE_LF[L] ?? 1) > 1 ? Math.max(p.wage || 0, o.base) : (p.wage || o.base) }, S.season + (hash32("ct:" + p.id) % 3));
 }
 const DOWN = { 1: 2, 2: 2, 3: 4, 4: 3, 5: 2, 6: 2, 7: 2, 8: 2, 9: 2, 10: 2, 11: 1 };
 
 // Gehalt pro Saison (= Spieljahr) abhängig von der Stärke
-export const wageOf = (s) => eur(60 * Math.pow(1.135, s));
+// Gehalt nach Spielerstärke UND Liga des zahlenden Vereins: oben wird deutlich mehr gezahlt
+export const WAGE_LF = { 1: 2.5, 2: 3.2, 3: 2.6, 4: 1.3, 5: 1, 6: 1, 7: 1, 8: 1, 9: 1, 10: 1, 11: 1, 12: 1 };   // so gewählt, dass ein ligatypischer Kader rund 60 % der ligaüblichen Einnahmen kostet
+export const wageOf = (s, L = 8) => eur(60 * Math.pow(1.135, s) * (WAGE_LF[Math.min(Math.max(1, L || 8), 12)] ?? 1));
+export const clubLevel = (S, c) => Math.min(firstTeam(S, c)?.level || 8, 12);
 export function valueOf(p) {
   const f = p.age < 22 ? 3.2 : p.age < 25 ? 2.7 : p.age < 29 ? 2.1 : p.age < 32 ? 1.3 : 0.7;
   const st = p.max ?? p.str;
   const potBonus = 1 + Math.max(0, (p.pot || st) - st) / 40;
-  return eur(wageOf(st) * f * potBonus);
+  const top = 1 + Math.pow(Math.max(0, st - 50) / 20, 2);   // Topspieler sind auf dem Transfermarkt überproportional teuer
+  return eur(wageOf(st) * f * potBonus * top);
 }
 
 export const FORMATIONS = {
@@ -923,14 +1018,10 @@ function setupEuro(S) {
   for (const t of S.fteams.values()) t.str = r2(clamp(t.base + gauss(rng) * 1.5, 30, 95));
   let ger = S.euro.next;
   if (ger) {
-    // Financial Fair Play: Personal- und Transferkosten über 90 % der Einnahmen → Ausschluss, über 75 % → Geldstrafe
+    // Financial Fair Play: grobe Verstöße (Kaderkosten über 90 % der Einnahmen) → Ausschluss vom Europapokal
     for (const k of Object.keys(ger)) ger[k] = ger[k].filter((id) => {
-      const t = S.teams.get(id), c = S.clubs.get(t?.clubId); const last = c?.h?.annual?.at(-1); if (!last) return true;
-      const rev = Object.values(last.in).reduce((a, b) => a + b, 0) - (last.in["Einlagen Investor"] || 0) - (last.in["Kredite"] || 0);
-      const cost = (last.out["Gehälter Spieler"] || 0) + (last.out["Prämien Spieler"] || 0) + (last.out["Transfers"] || 0);
-      const ratio = cost / Math.max(1, rev);
-      if (ratio > 0.9) { userNews(S, c.owner, `Financial Fair Play: Kosten bei ${Math.round(ratio * 100)} % der Einnahmen – ${t.name} wird vom Europapokal ausgeschlossen!`); return false; }
-      if (ratio > 0.75) { const fine = eur(rev * 0.05); ledger(c.h, "out", "Strafen & Auflagen", fine); userNews(S, c.owner, `Financial Fair Play: Kosten bei ${Math.round(ratio * 100)} % der Einnahmen – Geldstrafe ${fmt(fine)}.`); }
+      const t = S.teams.get(id), c = S.clubs.get(t?.clubId); const last = c?.h?.ffpLast; if (!last) return true;
+      if (last.ratio > 0.9) { userNews(S, c.owner, `Financial Fair Play: Kaderkosten bei ${Math.round(last.ratio * 100)} % der Einnahmen – ${t.name} wird vom Europapokal ausgeschlossen!`); return false; }
       return true;
     });
   }
@@ -1536,8 +1627,8 @@ function seasonStartHuman(S, c, initial = false) {
   const base = LV[L].sponsor * Math.min(2, (1 + 0.04 * venueScore(h)) * Math.pow(h.popularity, 0.6) * (1 + 0.07 * sl(h, "marketing")) * (1 + 0.01 * sl(h, "praesident")));   // höchstens doppelt so viel wie ligaüblich
   h.offers = [
     { id: "o1", name: sponsorName(rng), base: eur(base * (1.05 + rng() * 0.1)), win: 0, typ: "Sicherheit" },
-    { id: "o2", name: sponsorName(rng), base: eur(base * (0.85 + rng() * 0.1)), win: eur((base / 34) * (0.6 + rng() * 0.4)), typ: "Ausgewogen" },
-    { id: "o3", name: sponsorName(rng), base: eur(base * (0.55 + rng() * 0.1)), win: eur((base / 34) * (1.4 + rng() * 0.6)), typ: "Leistung" },
+    { id: "o2", name: sponsorName(rng), base: eur(base * (0.85 + rng() * 0.1)), win: eur((base / 34) * (0.3 + rng() * 0.2)), typ: "Ausgewogen" },
+    { id: "o3", name: sponsorName(rng), base: eur(base * (0.6 + rng() * 0.1)), win: eur((base / 34) * (0.75 + rng() * 0.25)), typ: "Leistung" },
   ];
   h.sponsor = null;
   h.trainers = [];
@@ -1667,13 +1758,13 @@ function gfDaily(S, c, daySeed) {
     for (const p of ok) have[p.pos === "TW" ? "TW" : POS_GROUP[p.pos]]++;
     const gap = Object.keys(need).find((k) => have[k] < need[k]);
     const budgetLeft = h.gf.budget * 0.3 - (h.gf.spent || 0);
-    if (gap && h.players.length < 30 && budgetLeft > 0) {
+    if (gap && h.players.length < 30 && budgetLeft > 0 && h.cash >= 0 && !ffpBanned(S, c)) {
       const mk = marketFor(S, c, daySeed).filter((p) => (gap === "TW" ? p.pos === "TW" : POS_GROUP[p.pos] === gap && p.pos !== "TW") && p.price <= Math.min(budgetLeft, h.cash));
       if (mk.length) {
         const pick = g >= 3 ? mk.sort((a, b) => b.max / Math.max(1, b.price) - a.max / Math.max(1, a.price))[0] : mk[Math.floor(rng() * mk.length)];
         ledger(h, "out", "Transfers", pick.price); h.gf.spent = (h.gf.spent || 0) + pick.price;
         S.taken.add(pick.id); S.freeAgents = S.freeAgents.filter((x) => x.id !== pick.id);
-        h.players.push({ id: "h" + c.id + ":" + pick.id, name: pick.name, nat: pick.nat, pos: pick.pos, age: pick.age, a: { ...pick.a }, max: pick.max, pot: pick.pot, wage: wageOf(pick.max), fit: 100, inj: null, ban: 0, s: newStats(), c: newStats() });
+        h.players.push({ id: "h" + c.id + ":" + pick.id, name: pick.name, nat: pick.nat, pos: pick.pos, age: pick.age, a: { ...pick.a }, max: pick.max, pot: pick.pot, wage: wageOf(pick.max, clubLevel(S, c)), fit: 100, inj: null, ban: 0, s: newStats(), c: newStats() });
         userNews(S, c.owner, `GF Sport verpflichtet ${pick.name} (${pick.pos}, ${pick.max.toFixed(2)}) für ${fmt(pick.price)}.`);
       }
     }
@@ -2061,6 +2152,7 @@ export function applyAction(S, a, userName, daySeed) {
       if (!h) return fail("Kein Verein.");
       if (h.players.length >= 30) return fail("Kader voll (max. 30).");
       if (h.cash < 0) return fail("Das Vereinskonto ist im Minus – der Verband verhängt eine Transfersperre, bis das Konto wieder ausgeglichen ist.");
+      if (ffpBanned(S, club)) return fail("Financial Fair Play: Der Verein hat eine Transfersperre.");
       const m = marketFor(S, club, daySeed).find((p) => p.id === P.id);
       if (!m) return fail("Spieler nicht mehr auf dem Markt.");
       const win = transferWindow(S);
@@ -2079,7 +2171,7 @@ export function applyAction(S, a, userName, daySeed) {
       }
       if (h.cash < price) return fail("Nicht genug Geld.");
       const yrs = mode === "loan" ? 1 : clamp(Math.round(Number(P.years)) || 2, 1, 5);
-      const off = contractOffers(m, yrs, !!P.clause).find((o) => o.kind === (CT_KINDS[P.kind] ? P.kind : "mix"));
+      const off = contractOffers(m, yrs, !!P.clause, clubLevel(S, club)).find((o) => o.kind === (CT_KINDS[P.kind] ? P.kind : "mix"));
       if (m.age >= 33 && yrs > 2) return fail(`${m.name} unterschreibt in seinem Alter höchstens 2 Jahre.`);
       ledger(h, "out", mode === "loan" ? "Leihgebühren" : "Transfers", price);
       S.taken.add(m.id); S.freeAgents = S.freeAgents.filter((x) => x.id !== m.id);
@@ -2181,7 +2273,7 @@ export function applyAction(S, a, userName, daySeed) {
       const p = h.players.find((x) => x.id === P.id); if (!p) return fail("Spieler nicht gefunden.");
       if (p.loan) return fail("Leihspieler gehen zum Saisonende zurück.");
       if (h.players.length <= 14) return fail("Mindestens 14 Spieler nötig.");
-      ensureContract(S, p);
+      ensureContract(S, p, clubLevel(S, club));
       const remain = Math.max(0, p.ct.until - S.season) + Math.max(0, MATCHDAYS - S.day) / MATCHDAYS;
       ledger(h, "out", "Abfindungen", p.wage * remain * 0.5);
       h.players = h.players.filter((x) => x !== p);
@@ -2215,12 +2307,12 @@ export function applyAction(S, a, userName, daySeed) {
       if (!h) return fail("Kein Verein.");
       const p = h.players.find((x) => x.id === P.id); if (!p) return fail("Spieler nicht gefunden.");
       if ((p.mood ?? 60) < 30) return fail(`${p.name} ist zu unzufrieden und will nicht verlängern.`);
-      ensureContract(S, p);
+      ensureContract(S, p, clubLevel(S, club));
       const yrs = clamp(Math.round(Number(P.years)) || 1, 1, 5);
       if (p.age >= 33 && yrs > 2) return fail(`${p.name} unterschreibt in seinem Alter höchstens 2 Jahre.`);
       if (p.retiring) return fail(`${p.name} beendet zum Saisonende seine Karriere.`);
       if (p.loan) return fail("Leihspieler gehen zum Saisonende zurück.");
-      const off = contractOffers(p, yrs, !!P.clause).find((o) => o.kind === (CT_KINDS[P.kind] ? P.kind : "mix"));
+      const off = contractOffers(p, yrs, !!P.clause, clubLevel(S, club)).find((o) => o.kind === (CT_KINDS[P.kind] ? P.kind : "mix"));
       const until = Math.max(p.ct.until, S.season - 1 + (S.day > 17 ? 1 : 0)) + yrs;
       setContract(p, off, until);
       if (P.clause) p.ct.clause = eur(valueOf(p) * 1.6);
@@ -2405,6 +2497,7 @@ function matchFinance(S, hid, aid, r, level, isCup, cup) {
     if (home) {
       if (h.ghost > 0) { h.ghost--; userNews(S, c.owner, "Geisterspiel: Heute bleiben die Ränge leer – keine Einnahmen aus Eintritt und Catering."); ledger(h, "out", "Spielbetrieb", LV[L].match); h.lastAtt = 0; continue; }
       const att = attendance(S, c, t, S.teams.get(oid), isCup);
+      h.lastAtt = att;
       const price = LV[L].price * h.ticket;
       let ticket = att * price * (1 + 0.8 * sitzShare(h)); if (isCup) ticket *= 0.5;
       ledger(h, "in", "Zuschauer", ticket);
@@ -2476,8 +2569,9 @@ function humanDaily(S, c, daySeed) {
   const mf = monthFactor(S);
   const illNow = h.players.filter((p) => p.inj?.ill).length;
   const frng = rngFrom(daySeed, "form", c.id);
+  const CLd = clubLevel(S, c);
   for (const p of h.players) {
-    ensureContract(S, p);
+    ensureContract(S, p, CLd);
     // Form: tägliche Schwankung, kehrt langsam zur Mitte zurück
     const sw = formSwing(p);
     p.form = r2(clamp((p.form || 0) * 0.85 + (frng() - 0.5) * 2 * sw * 0.35, -1, 1));
@@ -2637,6 +2731,7 @@ function seasonEnd(S, daySeed) {
     const L = c.h.ledger;
     const tin = Object.values(L.in).reduce((a, b) => a + b, 0), tout = Object.values(L.out).reduce((a, b) => a + b, 0);
     const t = firstTeam(S, c);
+    ffpAssess(S, c);
     c.h.annual.push({ season: S.season, in: L.in, out: L.out, result: tin - tout, cash: c.h.cash, league: t.league ? S.leagues.get(t.league).name : "–", level: t.level, pos: rank.get(t.id)?.pos });
     c.h.tvHist = [...(c.h.tvHist || []), { season: S.season, level: t.level, pos: rank.get(t.id)?.pos ?? 17 }].slice(-5);
     // Lizenzierung: Auflagen statt sofortiger Strafe – Punktabzug nur, wenn die Frist verstreicht
@@ -2708,7 +2803,7 @@ function seasonEnd(S, daySeed) {
     if (sl(h, "gf") && h.gf.tasks.squad) {
       const avg = h.players.reduce((a, p) => a + p.max, 0) / Math.max(1, h.players.length);
       for (const p of h.players) if (!p.retiring && p.ct?.until <= S.season && (p.max >= avg * (1.05 - 0.03 * sl(h, "gf")) || p.age <= 21) && p.age < 33) {
-        const off = contractOffers(p, 2).find((o) => o.kind === "mix"); setContract(p, off, S.season + 2);
+        const off = contractOffers(p, 2, false, clubLevel(S, c)).find((o) => o.kind === "mix"); setContract(p, off, S.season + 2);
         userNews(S, c.owner, `GF Sport verlängert mit ${p.name} bis Saison ${S.season + 2}.`);
       }
     }
@@ -2722,7 +2817,7 @@ function seasonEnd(S, daySeed) {
     if (leaving.length) userNews(S, c.owner, "Vertrag ausgelaufen, ablösefrei weg: " + leaving.map((p) => p.name).join(", "));
     for (const p of leaving) S.freeAgents.push({ ...p, id: "fa:" + S.season + ":" + p.id, ct: null });
     h.players = h.players.filter((p) => !p.retiring && !leaving.includes(p));
-    for (const p of h.players) { p.age++; if (!p.ct) p.wage = wageOf(p.max); }
+    for (const p of h.players) { p.age++; if (!p.ct) p.wage = wageOf(p.max, clubLevel(S, c)); }
     const nlz = sl(h, "nlz");
     ensureGround(S, c);
     const n = 1 + Math.floor(youthTeams(h) / 2) + Math.floor(nlz / 2);
@@ -2731,7 +2826,7 @@ function seasonEnd(S, daySeed) {
       const pos = POSITIONS[Math.floor(rr() * POSITIONS.length)];
       const p = genPlayer(rr, pos, base, 17 + Math.floor(rr() * 2), "y" + c.id + ":" + S.season, h.youthSeq++, { level: L, youth: true });
       p.pot = r2(clamp(p.max * (1.5 + 0.09 * h.fac.jugend + rr() * 0.4) * (1 + 0.05 * nlz), p.max, 99.99));
-      setContract(p, contractOffers(p, 3).find((o) => o.kind === "fest"), S.season + 3);
+      setContract(p, contractOffers(p, 3, false, clubLevel(S, c)).find((o) => o.kind === "fest"), S.season + 3);
       h.players.push(p);
     }
     userNews(S, c.owner, `${n} Talente aus der eigenen Jugend rücken in den Kader auf.`);
