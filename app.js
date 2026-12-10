@@ -1,7 +1,7 @@
-import * as E from "./engine.js?v=202612100500";
-import { backend, MODE, kickoff } from "./backend.js?v=202612100500";
-import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612100500";
-import { SCOUT_L1, SCOUT_L1_WINTER, SCOUT_L1_WINDOW, SCOUT_L1_NOWINDOW, SCOUT_WEAK, SCOUT_REASON, SCOUT_REASON_L1, rotate } from "./talk.js?v=202612100500";
+import * as E from "./engine.js?v=202612100534";
+import { backend, MODE, kickoff } from "./backend.js?v=202612100534";
+import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612100534";
+import { SCOUT_L1, SCOUT_L1_WINTER, SCOUT_L1_WINDOW, SCOUT_L1_NOWINDOW, SCOUT_WEAK, SCOUT_REASON, SCOUT_REASON_L1, rotate } from "./talk.js?v=202612100534";
 
 const $app = document.getElementById("app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -253,6 +253,7 @@ function bindActions(root) {
       if (type === "doctor") payload = { follow: el.checked };
       if (type === "ticketAuto") payload = { on: el.checked };
       if (type === "friendly") payload = { ids: [...document.querySelectorAll(".frsel:checked")].map((x) => x.value) };
+      if (type === "presAuto" && payload.on) payload = { ...payload, budget: Number(document.getElementById("presBudget")?.value || 0) };
       if (type === "credit") payload = { amount: Number(document.getElementById("crAmt")?.value || 0), years: Number(document.getElementById("crYrs")?.value || 3) };
       if (type === "buyPlayer" && payload.mode === "bid") payload.amount = Number(document.getElementById("bidAmt")?.value || 0);
       if (type === "humanOffer") payload.amount = Number(document.getElementById("ho-" + payload.pid)?.value || 0);
@@ -342,14 +343,16 @@ function vHome() {
   const todo = [];
   if (!c.h.sponsor) todo.push("Sponsorvertrag für diese Saison unterschreiben (Verein).");
   if (!E.sl(c.h, "headcoach")) todo.push("Einen Headcoach einstellen (Personal) – ohne Headcoach leidet die Leistung.");
-  if (c.h.cash < 0) todo.push("Das Vereinskonto ist im Minus. Spieler verkaufen oder Kosten senken.");
+  if (c.h.cash < 0) todo.push("Das Vereinskonto ist im Minus – Transfersperre, bis es wieder ausgeglichen ist. Spieler verkaufen, Kosten senken oder einen Kredit aufnehmen (Finanzen).");
+  for (const x of c.h.auflagen || []) todo.push(`Lizenzauflage: ${x.text}${x.due ? ` (Frist: ${x.due}. Spieltag, sonst Punktabzug)` : ""}.`);
   const injN = c.h.players.filter((p) => p.inj).length; const tired = c.h.players.filter((p) => !p.inj && p.fit < 50).length;
   if (injN) todo.push(`${injN} Spieler verletzt oder krank – siehe Kader.`);
   if (t.status === "active") {
     const L = Math.min(t.level, 11), pos = posOf(t);
-    const now = E.licenseIssues(S(), c, L), up = L > 1 ? E.licenseIssues(S(), c, L - 1) : [];
+    const now = E.licenseIssues(S(), c, L);
     if (now.length) todo.push(`Anforderungen der eigenen Liga nicht erfüllt: ${now.join(", ")} – im Verein nachrüsten.`);
-    else if (up.length) todo.push(`${pos && pos <= 3 ? "Achtung, Aufstiegsplatz! " : ""}Für einen Aufstieg in die ${E.LV[L - 1].name} fehlt: ${up.join(", ")} – sonst gibt es keine Lizenz (Verein → Lizenz-Check).`);
+    // Lizenz für die höhere Liga: nur der Präsident denkt daran – je nach Stufe früher oder später
+    for (const x of E.presidentLicense(S(), c)) todo.push(`Präsident ${esc(c.h.staff.praesident.name)}: ${esc(E.presidentLine(c.h, x))}`);
     if (E.isWinter(S()) && E.trainingCapacity(S(), c.h) < 0.8) todo.push(`Wintersperre: Rasenplätze gesperrt, Trainingsbetrieb nur ${Math.round(E.trainingCapacity(S(), c.h) * 100)} % – ein Kunstrasen würde helfen.`);
   }
   const sad = c.h.players.filter((p) => (p.mood ?? 60) < 30);
@@ -777,7 +780,8 @@ function venueList(act, list, cur, info) {
 function groundCard(c) {
   const h = c.h, g = h.ground; if (!g) return "";
   const t = E.firstTeam(S(), c), L = Math.min(t.level, 11), sub = E.subsidy(S(), c);
-  const costP = (type, f = 1) => eur(E.PITCH[type].cost * f * (1 - sub));
+  const bf = E.buildFactor(S(), c), pd = E.presDiscount(h);
+  const costP = (type, f = 1) => eur(E.PITCH[type].cost * f * bf);
   const pitches = g.pitches.map((p, i) => `<div style="padding:6px 0;border-top:1px solid var(--line)">
     <div><b>${p.main ? "Hauptplatz" : `Platz ${i + 1}`}:</b> ${esc(E.PITCH[p.t].name)}${p.t === "rasen" && E.isWinter(S()) ? ' <span class="pill warn">Wintersperre</span>' : ""}<div class="small muted">${esc(E.PITCH[p.t].desc)}</div></div>
     <div class="row" style="gap:4px;margin-top:4px;flex-wrap:wrap">${Object.keys(E.PITCH).filter((x) => x !== p.t && !(p.main && x === "tenne")).map((x) => btn(`→ ${E.PITCH[x].name.split(" ")[0]} (${costP(x, 0.8)})`, "pitch", { op: "convert", idx: i, type: x }, "btn sm", `data-confirm="${esc(E.PITCH[p.t].name)} zum ${esc(E.PITCH[x].name)} umbauen für ${costP(x, 0.8)}?"`)).join("")}
@@ -787,19 +791,20 @@ function groundCard(c) {
   const tq = E.trainingCapacity(S(), h);
   const lic = (Lx) => { if (Lx < 1) return ""; const iss = E.licenseIssues(S(), c, Lx); return `<tr><td>${esc(E.LV[Lx].name)}</td><td class="small">${E.STADIUM_REQ[Lx] ? `${E.STADIUM_REQ[Lx].cap.toLocaleString("de-DE")} Plätze · ${E.STADIUM_REQ[Lx].sitz.toLocaleString("de-DE")} Sitz · ${esc(E.LIGHT[E.STADIUM_REQ[Lx].light][0])}` : "keine Stadionauflagen"} · Security ${E.SEC_REQ[Lx]}</td><td>${iss.length ? `<span class="crit small">fehlt: ${esc(iss.join(", "))}</span>` : '<span class="pill ok">erfüllt</span>'}</td></tr>`; };
   const stand = (k) => `<div class="row" style="justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)"><span><b>${E.STAND[k].name}:</b> ${g[k].toLocaleString("de-DE")}</span><span class="row" style="gap:4px">
-    ${btn(`+${E.STAND[k].block} (${eur(E.STAND[k].block * E.STAND[k].perSeat)})`, "stand", { kind: k, blocks: 1 }, "btn sm")} ${btn(`+${E.STAND[k].block * 4} (${eur(E.STAND[k].block * 4 * E.STAND[k].perSeat)})`, "stand", { kind: k, blocks: 4 }, "btn sm")} ${btn(`−${E.STAND[k].block}`, "stand", { kind: k, blocks: -1 }, "btn sm", 'data-confirm="Plätze zurückbauen? Es gibt kein Geld zurück."')}</span></div>`;
+    ${btn(`+${E.STAND[k].block} (${eur(E.STAND[k].block * E.STAND[k].perSeat * pd)})`, "stand", { kind: k, blocks: 1 }, "btn sm")} ${btn(`+${E.STAND[k].block * 4} (${eur(E.STAND[k].block * 4 * E.STAND[k].perSeat * pd)})`, "stand", { kind: k, blocks: 4 }, "btn sm")} ${btn(`−${E.STAND[k].block}`, "stand", { kind: k, blocks: -1 }, "btn sm", 'data-confirm="Plätze zurückbauen? Es gibt kein Geld zurück."')}</span></div>`;
   return `<div class="card" style="grid-column:1/-1"><h3>Vereinsgelände & Stadion</h3>
     <div class="grid g2" style="gap:16px">
     <div><b>Plätze</b>${pitches}<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:4px">${add}</div>
-      <p class="small muted" style="margin-top:8px">${sub ? "Im Amateurbereich übernehmen Kommune und Landessportbund 50 % der Baukosten. " : ""}Pro Platz können etwa drei Mannschaften trainieren und am Wochenende spielen. Rasenplätze sind von November bis Februar gesperrt.</p>
+      <p class="small muted" style="margin-top:8px">${sub ? "Im Amateurbereich übernehmen Kommune und Landessportbund 50 % der Baukosten. " : ""}${pd < 1 ? "Der Präsident hat 10 % Nachlass auf Stadion- und Platzbauten ausgehandelt. " : ""}Pro Platz können etwa drei Mannschaften trainieren und am Wochenende spielen. Rasenplätze sind von November bis Februar gesperrt.</p>
       <div class="kv"><label>Mannschaften</label><span>${E.seniorTeams(h)} Herren · ${yt} Jugend${yt < want ? ` <span class="warn small">(Akademie möchte ${want} – zu wenig Plätze)</span>` : ""}</span>
       <label>Trainingsbetrieb</label><span>${Math.round(tq * 100)} %${E.isWinter(S()) ? " (Winter)" : ""} ${tq < 0.8 ? '<span class="warn small">– zu wenig Platz, Spieler entwickeln sich langsamer</span>' : ""}</span>
       <label>Unterhalt</label><span>${eur(E.groundUpkeep(S(), c))} / Saison</span></div></div>
     <div><b>Stadion</b> <span class="muted small">Kapazität ${E.capacity(h).toLocaleString("de-DE")} · ${Math.round(E.sitzShare(h) * 100)} % Sitzplätze (bringen 80 % mehr Eintritt)</span>${stand("steh")}${stand("sitz")}
-      <div style="margin-top:10px"><b>Flutlicht</b>${venueList("light", E.LIGHT, g.light, (i) => `Bau ${eur(E.LIGHT_COST[i] * (1 - sub))} · Unterhalt ${eur(E.LIGHT_UPKEEP[i])}/Saison`)}</div></div>
+      <div style="margin-top:10px"><b>Flutlicht</b>${venueList("light", E.LIGHT, g.light, (i) => `${i > g.light ? `Bau ${eur(E.LIGHT_COST.slice(g.light + 1, i + 1).reduce((a, b) => a + b, 0) * bf)} · ` : ""} Unterhalt ${eur(E.LIGHT_UPKEEP[i])}/Saison`)}</div></div>
     </div>
     <h3 style="margin-top:14px">Lizenz-Check</h3><div class="scroll"><table><thead><tr><th>Spielklasse</th><th>Anforderungen</th><th>Status</th></tr></thead><tbody>${lic(L)}${L > 1 ? lic(L - 1) : ""}</tbody></table></div>
-    <p class="small muted">Erfüllt der Verein die Anforderungen der höheren Liga nicht, bleibt er trotz Aufstiegsplatz in seiner Liga.</p></div>`;
+    <p class="small muted">Erfüllt der Verein die Anforderungen der höheren Liga nicht, bleibt er trotz Aufstiegsplatz in seiner Liga. Ob und wann jemand daran erinnert, hängt vom Präsidenten ab (Personal).</p>
+    ${E.sl(h, "praesident") >= 5 ? `<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><b class="small">Präsident übernimmt Lizenz-Ausbauten</b>${h.presAuto?.on ? `<span class="pill ok">aktiv – Budget ${eur(h.presAuto.budget)}, verbraucht ${eur(h.presAuto.spent || 0)}</span>${btn("Beenden", "presAuto", { on: false }, "btn sm")}` : `<input id="presBudget" type="number" min="0" step="10000" placeholder="Budget in €" style="width:140px">${btn("Freigeben", "presAuto", { on: true }, "btn sm")}`}</div>` : ""}</div>`;
 }
 // ------------------------------------------------------------ Finanzen
 function vFinanzen() {
@@ -813,7 +818,7 @@ function vFinanzen() {
   <div class="card"><h3>Ausgaben</h3><table><tbody>${list(h.ledger.out)}<tr><td><b>Summe</b></td><td class="r"><b>${eur(tout)}</b></td></tr></tbody></table></div></div>
   <div class="card" style="margin-top:14px"><h3>Ergebnis laufende Saison: <span class="${tin - tout >= 0 ? "ok" : "crit"}">${eur(tin - tout)}</span></h3>
     ${E.LV[L].tv ? `<p class="small">TV-Gelder: Faktor <b>${(h.tvFactor || 1).toFixed(2)}</b> aus der Fünfjahreswertung (Platzierungen der letzten Spielzeiten, die jüngste zählt am meisten).</p>` : ""}
-    ${L <= 4 ? `<p class="small">Lizenzierung: Zum Saisonende muss das Konto im Plus sein, sonst gibt es ${L <= 3 ? 6 : 3} Punkte Abzug.${h.penaltyShown ? ` <span class="crit">Diese Saison: ${h.penaltyShown} Punkte Abzug.</span>` : ""}</p>` : ""}
+    <p class="small">Lizenzierung: Beim Jahresabschluss prüft der Verband Liquidität (Konto im Plus) und Eigenkapital. Wer das nicht erfüllt, bekommt Auflagen mit Frist – Punktabzug (${L <= 3 ? 6 : 3} Punkte) gibt es nur, wenn eine Frist verpasst wird.${(h.auflagen || []).length ? `<br><b class="warn">Offene Auflagen:</b> ${(h.auflagen || []).map((x) => esc(x.text)).join("; ")}.` : ""}${h.penaltyShown ? ` <span class="crit">Diese Saison: ${h.penaltyShown} Punkte Abzug.</span>` : ""}</p>
     ${L <= 2 ? '<p class="small">Financial Fair Play (Europapokal): Gehälter, Prämien und Ablösen über 75 % der Einnahmen kosten eine Geldstrafe, über 90 % den Startplatz.</p>' : ""}</div>
   <div class="grid g2" style="margin-top:14px">
   <div class="card"><h3>Verträge</h3>${Object.entries(E.DEAL_NAMES).map(([k, n]) => { const d = h.deals?.[k]; const offers = h.dealOffers?.[k] || [];
@@ -821,7 +826,9 @@ function vFinanzen() {
     <p class="small muted">Merchandising: Eigenvertrieb bringt den vollen Fanshop-Umsatz je Heimspiel (abzüglich Einkauf), ein Lizenzpartner zahlt einen sicheren Festbetrag.</p></div>
   <div class="card"><h3>Kredite</h3>${(h.credits || []).map((k) => `<div class="row" style="justify-content:space-between;padding:4px 0;border-top:1px solid var(--line)"><span class="small">${eur(k.amount)} seit Saison ${k.since} · ${(k.rate * 100).toFixed(1)} % · Rate ${eur(k.annuity)}/Saison · Rest <b>${eur(k.rest)}</b></span>${btn("Ablösen", "repay", { id: k.id }, "btn sm", `data-confirm="Restschuld ${eur(k.rest)} sofort zahlen?"`)}</div>`).join("") || '<p class="small muted">Keine Kredite.</p>'}
     <div class="row" style="margin-top:8px;gap:6px"><input id="crAmt" type="number" min="1000" step="1000" placeholder="Betrag" style="width:130px"><select id="crYrs">${[1, 2, 3, 4, 5].map((y) => `<option value="${y}" ${y === 3 ? "selected" : ""}>${y} Jahre</option>`).join("")}</select>${btn("Kredit aufnehmen", "credit", {}, "btn sm")}</div>
-    <p class="small muted">Kreditrahmen: ${eur(E.creditLimit(S(), c))} · Zinssatz ${(E.creditRate(S(), c) * 100).toFixed(1)} % (teurer, wenn das Konto im Minus ist). Zins und Tilgung werden täglich abgebucht.</p></div></div>
+    <div class="kv" style="margin-top:10px"><label>Vereinseigentum (Zeitwert)</label><span>${eur(E.assetValue(S(), c))}</span><label>Beleihungswert</label><span>${eur(E.collateralValue(S(), c))} <span class="small muted">(von der Bank als Sicherheit anerkannt)</span></span>
+      <label>Kredite gesamt</label><span>${eur(E.debtOf(h))}</span><label>Eigenkapital</label><span class="${E.equityOf(S(), c) < 0 ? "crit" : ""}">${eur(E.equityOf(S(), c))}</span></div>
+    <p class="small muted">Kreditrahmen: ${eur(E.creditLimit(S(), c))} (ein halber Jahresumsatz plus Beleihungswert, abzüglich laufender Kredite) · Zinssatz ${(E.creditRate(S(), c) * 100).toFixed(1)} % (teurer, wenn das Konto im Minus ist). Zins und Tilgung werden täglich abgebucht.</p></div></div>
   <div class="card" style="margin-top:14px"><h3>Jahresabschlüsse</h3>${h.annual.length ? `<div class="scroll"><table><thead><tr><th>Saison</th><th>Liga</th><th class="r">Platz</th><th class="r">Einnahmen</th><th class="r">Ausgaben</th><th class="r">Ergebnis</th><th class="r">Kontostand</th></tr></thead><tbody>
     ${h.annual.slice().reverse().map((a) => `<tr><td>${a.season}</td><td class="small">${esc(a.league)}</td><td class="r">${a.pos != null ? a.pos + 1 : "–"}</td><td class="r">${eur(sum(a.in))}</td><td class="r">${eur(sum(a.out))}</td><td class="r ${a.result >= 0 ? "ok" : "crit"}">${eur(a.result)}</td><td class="r">${eur(a.cash)}</td></tr>`).join("")}</tbody></table></div>
     <details style="margin-top:8px"><summary class="muted small">Details letzter Abschluss</summary>${(() => { const a = h.annual.at(-1); return `<div class="grid g2" style="margin-top:8px"><table><tbody>${list(a.in)}</tbody></table><table><tbody>${list(a.out)}</tbody></table></div>`; })()}</details>`

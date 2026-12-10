@@ -2,10 +2,10 @@
 // Alle Mitspieler berechnen aus denselben Daten (Welt + Tages-Seeds + Aktionen) denselben Spielstand.
 // Keine Math.random-Aufrufe: alle Zufallszahlen kommen aus Seeds.
 
-import { UEFA_CLUBS, UEFA_COUNTRIES, UEFA_QUOTA, UEFA_COMPS, GER_SEASON1 } from "./euro.js?v=202612100500";
-import { pickNat, natName, NATS } from "./names.js?v=202612100500";
-import { ROLES, SPORT_ROLES, ROLE_ORDER, staffSalary } from "./staff.js?v=202612100500";
-import { TAKTIK_L1, TAKTIK_L1_WINTER, TAKTIK_L1_TOP, TAKTIK_L1_BOTTOM, TAKTIK_CMP, TAKTIK_LAST, TAKTIK_PATTERN, TAKTIK_TRAIT, TAKTIK_TIP, rotate } from "./talk.js?v=202612100500";
+import { UEFA_CLUBS, UEFA_COUNTRIES, UEFA_QUOTA, UEFA_COMPS, GER_SEASON1 } from "./euro.js?v=202612100534";
+import { pickNat, natName, NATS } from "./names.js?v=202612100534";
+import { ROLES, SPORT_ROLES, ROLE_ORDER, staffSalary } from "./staff.js?v=202612100534";
+import { TAKTIK_L1, TAKTIK_L1_WINTER, TAKTIK_L1_TOP, TAKTIK_L1_BOTTOM, TAKTIK_CMP, TAKTIK_LAST, TAKTIK_PATTERN, TAKTIK_TRAIT, TAKTIK_TIP, rotate } from "./talk.js?v=202612100534";
 export const SEASON_DAYS = 35;          // 34 Spieltage + 1 Tag Saisonumbruch
 export const MATCHDAYS = 34;
 export const LEAGUE_SIZE = 18;
@@ -212,15 +212,45 @@ function merchSale(S, c, att) {
   const share = d ? d.share : 0.3;   // ohne Vertrag: kleiner Verkaufsstand
   if (share) ledger(h, "in", "Merchandising", att * MERCH_EUR[L] * h.popularity * share * (1 + 0.07 * sl(h, "marketing")) * shopFactor(h, att));
 }
+// Vereinseigentum: Zeitwert aller Bauten (Plätze, Flutlicht, Tribünen, Gebäude, Catering, Akademie) und Beleihungswert für Kredite
+const sumTo = (arr, n) => arr.slice(1, n + 1).reduce((a, b) => a + b, 0);
+export function assetValue(S, c) {
+  const h = c.h; if (!h) return 0;
+  ensureGround(S, c); ensureVenue(S, c);
+  const g = h.ground;
+  const v = g.pitches.reduce((a, p) => a + PITCH[p.t].cost, 0) + sumTo(LIGHT_COST, g.light) + g.steh * STAND.steh.perSeat + g.sitz * STAND.sitz.perSeat
+    + Object.keys(BUILDINGS).reduce((a, k) => a + sumTo(BUILDINGS[k].build, bl(h, k)), 0) + sumTo(CAT_BUILD, h.cat ?? 0) + (h.facInvest || 0);
+  return eur(v * 0.5);   // Zeitwert: gebraucht, teils mit Zuschüssen gebaut
+}
+export const collateralValue = (S, c) => eur(assetValue(S, c) * 0.6);   // Beleihungswert: was die Bank als Sicherheit anerkennt
+export const debtOf = (h) => (h.credits || []).reduce((a, x) => a + x.rest, 0);
+export const equityOf = (S, c) => eur(c.h.cash + assetValue(S, c) - debtOf(c.h));
 export function creditLimit(S, c) {
   const h = c.h, L = Math.min(firstTeam(S, c).level, 11);
-  const last = h.annual.at(-1); const rev = last ? Object.values(last.in).reduce((a, b) => a + b, 0) : LV[L].sponsor + LV[L].tv;
-  const debt = (h.credits || []).reduce((a, x) => a + x.rest, 0);
-  return eur(Math.max(0, rev * 1.2 - debt));
+  const last = h.annual.at(-1); const rev = last ? Object.values(last.in).reduce((a, b) => a + b, 0) - (last.in["Einlagen Investor"] || 0) - (last.in["Kredite"] || 0) : LV[L].sponsor + LV[L].tv;
+  // ungesichert: ein halber Jahresumsatz, dazu das Vereinseigentum als Sicherheit
+  return eur(Math.max(0, rev * 0.5 + collateralValue(S, c) - debtOf(h)));
 }
 export function creditRate(S, c) {
   const L = Math.min(firstTeam(S, c).level, 11);
   return r2((L <= 2 ? 0.045 : L <= 4 ? 0.06 : 0.075) + (c.h.cash < 0 ? 0.02 : 0));
+}
+export const AUFLAGE_LIQ_DAY = 10;
+const auflageTarget = (x) => x.k === "eq" ? eur(x.start * 0.75) : 0;
+export function auflageOk(S, c, x) { return x.k === "liq" ? c.h.cash >= 0 : equityOf(S, c) >= auflageTarget(x); }
+function auflagenDaily(S, c) {
+  const h = c.h; if (!h.auflagen?.length) return;
+  const t = firstTeam(S, c);
+  h.auflagen = h.auflagen.filter((x) => {
+    if (auflageOk(S, c, x)) { userNews(S, c.owner, `Lizenzauflage erfüllt: ${x.k === "liq" ? "Liquidität nachgewiesen" : "Eigenkapital ausreichend verbessert"}.`); return false; }
+    if (S.day < x.due) return true;
+    const pts = t.level <= 3 ? 6 : 3;
+    const row = t.league ? S.leagues.get(t.league).table.get(t.id) : null;
+    if (row) { row.pts -= pts; h.penaltyShown = (h.penaltyShown || 0) + pts; }
+    userNews(S, c.owner, `Lizenzauflage verfehlt (${x.k === "liq" ? "Liquidität" : "Eigenkapital"}): Der Verband zieht ${c.name} ${pts} Punkte ab.`);
+    news(S, `Punktabzug: ${c.name} verfehlt eine Lizenzauflage (−${pts}).`);
+    return false;
+  });
 }
 function creditDaily(S, c, per) {
   const h = c.h; if (!h.credits?.length) return;
@@ -309,7 +339,7 @@ export function contractOffers(p, years, clause = false) {
     const [fix, bon] = CT_SPLIT[kind];
     const pool = D * bon;
     const share = p.pos === "TW" ? { app: 0.85, duel: 0.15, ast: 0, goal: 0 } : { app: 0.4, duel: 0.2, ast: 0.15, goal: 0.25 };
-    const bonus = { app: eur(pool * share.app / e.apps), duel: eur(pool * share.duel / Math.max(1, e.zw)), ast: eur(pool * share.ast / Math.max(0.5, e.as)), goal: eur(pool * share.goal / Math.max(0.5, e.g)) };
+    const bonus = { app: eur(pool * share.app / e.apps), duel: eur(pool * share.duel / Math.max(3, e.zw)), ast: eur(pool * share.ast / Math.max(1.5, e.as)), goal: eur(pool * share.goal / Math.max(1.5, e.g)) };
     return { kind, years, base: eur(D * fix), bonus, expected: eur(D * fix + pool) };
   });
 }
@@ -806,6 +836,67 @@ export const rehaF = (h) => Math.max(0.55, REHA_F[sl(h, "reha")] * (1 - 0.05 * b
 export const recoverF = (h) => 1 + Math.min(0.4, 0.06 * sl(h, "physio") + 0.04 * bl(h, "reha"));
 export const athEff = (h) => Math.min(6, sl(h, "athletik") + 0.6 * bl(h, "fitness"));
 export const bldUpkeep = (h) => Object.keys(BUILDINGS).reduce((a, k) => a + BUILDINGS[k].upkeep[bl(h, k)], 0);
+// Präsident ab Stufe 4: bessere Konditionen bei Stadionbauten
+export const presDiscount = (h) => (sl(h, "praesident") >= 4 ? 0.9 : 1);
+export const buildFactor = (S, c) => (1 - subsidy(S, c)) * presDiscount(c.h);
+// Was kostet es ungefähr, die Lizenz für Liga Lx zu erfüllen? (einmalig + Sicherheitsdienst je Saison)
+export function licenseCost(S, c, Lx) {
+  const h = c.h; ensureGround(S, c); ensureVenue(S, c);
+  const g = h.ground, R = STADIUM_REQ[Lx], f = buildFactor(S, c), sf = presDiscount(h);
+  let once = 0;
+  if (R) {
+    if (g.light < R.light) once += sumTo(LIGHT_COST, R.light) - sumTo(LIGHT_COST, g.light);
+    once *= f;
+    const sitzNeed = Math.max(0, R.sitz - g.sitz), capNeed = Math.max(0, R.cap - capacity(h) - sitzNeed);
+    once += (sitzNeed * STAND.sitz.perSeat + capNeed * STAND.steh.perSeat) * sf;
+  }
+  const secNeed = Math.max(h.sec ?? 1, SEC_REQ[Math.min(Lx, 12)]);
+  return { once: eur(once), sec: secNeed > (h.sec ?? 1) ? SEC_COST[secNeed] : 0 };
+}
+// Präsident: ab wann und wie weit voraus er an die Lizenz denkt
+export function presidentLicense(S, c) {
+  const h = c.h, lvl = sl(h, "praesident"), t = firstTeam(S, c), L = Math.min(t.level, 11);
+  if (!lvl || L <= 1 || !t.league) return [];
+  const lg = S.leagues.get(t.league), pos = sortedTable(lg).findIndex((x) => x.id === t.id) + 1;
+  const from = [0, 30, 17, 1, 1, 1][lvl], posMax = [0, 3, 5, 18, 18, 18][lvl];
+  if (S.day < from || pos > posMax) return [];
+  const out = [];
+  for (const Lx of lvl >= 4 ? [L - 1, L - 2] : [L - 1]) {
+    if (Lx < 1) continue;
+    const iss = licenseIssues(S, c, Lx); if (!iss.length) continue;
+    const k = licenseCost(S, c, Lx);
+    out.push({ L: Lx, issues: iss, cost: lvl >= 3 ? k : null });
+  }
+  return out;
+}
+const costTxt = (k) => [k.once ? `ca. ${fmt(k.once)} für Ausbauten` : "", k.sec ? `${fmt(k.sec)} pro Saison für den Ordnungsdienst` : ""].filter(Boolean).join(" plus ") || "kaum Kosten";
+const PRES_LICENSE_LINE = [null,
+  (x) => `„Da war doch was mit der Lizenz für die ${LV[x.L].name}? Uns fehlt: ${x.issues.join(", ")}. Wir sollten uns beeilen!“`,
+  (x) => `„Wenn wir oben dranbleiben: Für die ${LV[x.L].name} fehlt noch ${x.issues.join(", ")}.“`,
+  (x) => `„Für die ${LV[x.L].name} fehlt: ${x.issues.join(", ")}. Rechnen Sie mit ${costTxt(x.cost)}.“`,
+  (x) => `„Planung ${LV[x.L].name}: ${x.issues.join(", ")} – ${costTxt(x.cost)}. Mit der Kommune habe ich 10 % Nachlass ausgehandelt.“`,
+  (x) => `„Masterplan ${LV[x.L].name}: ${x.issues.join(", ")} – ${costTxt(x.cost)}.“`];
+export const presidentLine = (h, x) => PRES_LICENSE_LINE[sl(h, "praesident")]?.(x) || "";
+function presidentDaily(S, c) {
+  const h = c.h, lvl = sl(h, "praesident"); if (!lvl) return;
+  const notes = presidentLicense(S, c);
+  // Einmal pro Saison eine Nachricht, sobald er es bemerkt
+  if (notes.length && h.presWarned !== S.season) { h.presWarned = S.season; userNews(S, c.owner, `Präsident ${h.staff.praesident.name}: ${presidentLine(h, notes[0])}`); }
+  // Stufe 5: erledigt die Ausbauten für die nächsthöhere Liga selbst – im Rahmen des freigegebenen Budgets
+  if (lvl < 5 || !h.presAuto?.on || !notes.length) return;
+  const x = notes.find((n) => n.L === Math.min(firstTeam(S, c).level, 11) - 1); if (!x) return;
+  const R = STADIUM_REQ[x.L], g = h.ground, f = buildFactor(S, c), sf = presDiscount(h);
+  let budget = Math.min(h.presAuto.budget - (h.presAuto.spent || 0), h.cash);
+  const pay = (cost, what) => { if (cost > budget) return false; ledger(h, "out", "Investitionen", cost); budget -= cost; h.presAuto.spent = (h.presAuto.spent || 0) + cost; userNews(S, c.owner, `Präsident: ${what} für ${fmt(cost)} in Auftrag gegeben (Lizenz ${LV[x.L].name}).`); return true; };
+  if ((h.sec ?? 1) < SEC_REQ[x.L]) { h.sec = SEC_REQ[x.L]; userNews(S, c.owner, `Präsident: Ordnungsdienst auf „${SECURITY[h.sec][0]}“ umgestellt (Lizenz ${LV[x.L].name}).`); }
+  if (R) {
+    if (g.light < R.light && pay(eur((sumTo(LIGHT_COST, R.light) - sumTo(LIGHT_COST, g.light)) * f), LIGHT[R.light][0])) g.light = R.light;
+    const sitzNeed = Math.max(0, R.sitz - g.sitz);
+    if (sitzNeed && pay(eur(sitzNeed * STAND.sitz.perSeat * sf), `${sitzNeed.toLocaleString("de-DE")} Sitzplätze`)) g.sitz += sitzNeed;
+    const capNeed = Math.max(0, R.cap - capacity(h));
+    if (capNeed && pay(eur(capNeed * STAND.steh.perSeat * sf), `${capNeed.toLocaleString("de-DE")} Stehplätze`)) g.steh += capNeed;
+  }
+}
 export const subsidy = (S, c) => (Math.min(firstTeam(S, c).level, 11) >= 5 ? 0.5 : 0);   // Zuschuss Kommune/Landessportbund
 // Lizenzprüfung für eine Spielklasse: Liste der fehlenden Voraussetzungen
 export function licenseIssues(S, c, L) {
@@ -1370,7 +1461,7 @@ function afterMatchHuman(S, X, opp, r, k, compName, isLeague, daySeed) {
   }
   // Leistungsprämien laut Vertrag
   let bonus = 0;
-  for (const { p } of X.players) { const b = p.ct?.bonus; if (!b) continue; const e = ev.get(p.id); bonus += b.app + b.duel * e.zw + b.ast * e.as + b.goal * e.g; }
+  for (const { p } of X.players) { const b = p.ct?.bonus; if (!b) continue; const e = ev.get(p.id); bonus += Math.min(b.app + b.duel * e.zw + b.ast * e.as + b.goal * e.g, Math.max(b.app * 3, (p.ct.base || 0) / 15)); }   // je Spiel höchstens ~1/15 des Jahresfixums
   if (bonus) ledger(h, "out", "Prämien Spieler", bonus);
   for (const cd of r.st.c) if (cd[1] === k && cd[4] && ids.has(cd[4])) {
     const p = h.players.find((q) => q.id === cd[4]);
@@ -1442,7 +1533,7 @@ function seasonStartHuman(S, c, initial = false) {
   const h = c.h, t = firstTeam(S, c);
   const L = Math.min(t.level, 11);
   const rng = rngFrom(S.seasonSeed, S.season, "offers", c.id);
-  const base = LV[L].sponsor * (1 + 0.04 * venueScore(h)) * h.popularity * (1 + 0.07 * sl(h, "marketing")) * (1 + 0.01 * sl(h, "praesident"));
+  const base = LV[L].sponsor * Math.min(2, (1 + 0.04 * venueScore(h)) * Math.pow(h.popularity, 0.6) * (1 + 0.07 * sl(h, "marketing")) * (1 + 0.01 * sl(h, "praesident")));   // höchstens doppelt so viel wie ligaüblich
   h.offers = [
     { id: "o1", name: sponsorName(rng), base: eur(base * (1.05 + rng() * 0.1)), win: 0, typ: "Sicherheit" },
     { id: "o2", name: sponsorName(rng), base: eur(base * (0.85 + rng() * 0.1)), win: eur((base / 34) * (0.6 + rng() * 0.4)), typ: "Ausgewogen" },
@@ -1462,6 +1553,7 @@ function seasonStartHuman(S, c, initial = false) {
   for (const k of Object.keys(h.deals)) if (h.deals[k] && h.deals[k].until < S.season) { userNews(S, c.owner, `Vertrag ausgelaufen: ${DEAL_NAMES[k]} (${h.deals[k].name}).`); h.deals[k] = null; }
   h.dealOffers = {};
   for (const k of Object.keys(DEAL_NAMES)) if (!h.deals[k]) h.dealOffers[k] = dealOffers(S, c, k, rng);
+  h.penaltyShown = 0;
   if (h.penalty && t.league) { const row = S.leagues.get(t.league).table.get(t.id); if (row) row.pts -= h.penalty; h.penaltyShown = h.penalty; h.penalty = 0; }
   if (h.gf) { h.gf.spent = 0; h.gf.replan = true; }
   if (!initial) h.ledger = newLedger();
@@ -1494,7 +1586,9 @@ export function marketFor(S, c, rngSeedDay) {
       if (!out.find((x) => x.id === p.id)) out.push({ ...p, from: tm.id, price: valueOf(p) });
     }
   }
-  for (const p of S.freeAgents.slice(-6)) out.push({ ...p, from: null, price: eur(valueOf(p) * 0.3) });
+  // Vereinslose Spieler: höchstens ein bis zwei Ligen „unter Wert“ (Routiniers ab 32 bis zu drei)
+  const L0 = Math.min(t.level || 11, 11);
+  for (const p of S.freeAgents.slice(-12).filter((p) => (p.max ?? p.str) <= LV[Math.max(1, L0 - (p.age >= 32 ? 3 : 2))].top).slice(-6)) out.push({ ...p, from: null, price: eur(valueOf(p) * 0.3) });
   return out.sort((a, b) => b.max - a.max);
 }
 
@@ -1777,7 +1871,7 @@ export function applyAction(S, a, userName, daySeed) {
     case "pitch": {
       if (!h) return fail("Kein Verein.");
       ensureGround(S, club);
-      const g = h.ground, sub = 1 - subsidy(S, club);
+      const g = h.ground, sub = buildFactor(S, club);
       if (P.op === "add") {
         if (!PITCH[P.type]) return fail("Unbekannter Platz.");
         if (g.pitches.length >= 8) return fail("Mehr Fläche gibt das Gelände nicht her.");
@@ -1804,7 +1898,7 @@ export function applyAction(S, a, userName, daySeed) {
       ensureGround(S, club);
       const g = h.ground, lvl = clamp(Math.round(Number(P.lvl)) || 0, 0, 3);
       if (lvl > g.light) {
-        const cost = eur(LIGHT_COST.slice(g.light + 1, lvl + 1).reduce((x, y) => x + y, 0) * (1 - subsidy(S, club)));
+        const cost = eur(LIGHT_COST.slice(g.light + 1, lvl + 1).reduce((x, y) => x + y, 0) * buildFactor(S, club));
         if (h.cash < cost) return fail("Nicht genug Geld auf dem Vereinskonto.");
         ledger(h, "out", "Investitionen", cost);
       }
@@ -1817,7 +1911,7 @@ export function applyAction(S, a, userName, daySeed) {
       const k = STAND[P.kind] ? P.kind : null; if (!k) return fail("Unbekannt.");
       const n = clamp(Math.round(Number(P.blocks)) || 1, -40, 40), g = h.ground;
       if (n < 0) { g[k] = Math.max(k === "steh" ? 100 : 0, g[k] + n * STAND[k].block); return true; }
-      const cost = eur(n * STAND[k].block * STAND[k].perSeat);
+      const cost = eur(n * STAND[k].block * STAND[k].perSeat * presDiscount(h));
       if (h.cash < cost) return fail("Nicht genug Geld auf dem Vereinskonto.");
       if (capacity(h) + n * STAND[k].block > 81000) return fail("Größer als der Signal Iduna Park wird es nicht.");
       ledger(h, "out", "Investitionen", cost); g[k] += n * STAND[k].block;
@@ -1941,6 +2035,13 @@ export function applyAction(S, a, userName, daySeed) {
       h.gf.replan = true;
       return true;
     }
+    case "presAuto": {
+      if (!h) return fail("Kein Verein.");
+      if (sl(h, "praesident") < 5) return fail("Das übernimmt erst ein Präsident der höchsten Stufe.");
+      h.presAuto = { on: !!P.on, budget: eur(clamp(Number(P.budget) || 0, 0, 1e9)), spent: 0 };
+      userNews(S, a.user_id, P.on ? `Präsident übernimmt die Lizenz-Ausbauten (Budget ${fmt(h.presAuto.budget)}).` : "Präsident: Lizenz-Ausbauten wieder in deiner Hand.");
+      return true;
+    }
     case "doctor": { if (!h) return fail("Kein Verein."); h.followDoc = !!P.follow; return true; }
     case "rename": {
       if (!h) return fail("Kein Verein.");
@@ -1959,6 +2060,7 @@ export function applyAction(S, a, userName, daySeed) {
     case "buyPlayer": {
       if (!h) return fail("Kein Verein.");
       if (h.players.length >= 30) return fail("Kader voll (max. 30).");
+      if (h.cash < 0) return fail("Das Vereinskonto ist im Minus – der Verband verhängt eine Transfersperre, bis das Konto wieder ausgeglichen ist.");
       const m = marketFor(S, club, daySeed).find((p) => p.id === P.id);
       if (!m) return fail("Spieler nicht mehr auf dem Markt.");
       const win = transferWindow(S);
@@ -2247,6 +2349,21 @@ function secCheck(S, c, att) {
   const fine = eur((att - cap) * 3);
   ledger(h, "out", "Strafen & Auflagen", fine);
   userNews(S, c.owner, `Ordnungsstrafe: ${att} Zuschauer, aber der Sicherheitsdienst ist nur für ${cap} ausgelegt. Der Verband kassiert ${fmt(fine)}.`);
+  // Schwere Ausschreitungen: selten, nur bei deutlich überfordertem Ordnungsdienst und genug Publikum
+  if (att < 300) return;
+  const over = att / Math.max(1, cap), L = Math.min(firstTeam(S, c).level, 11);
+  const p = clamp(0.015 * (over - 1.2), 0, 0.06) * ((h.sec ?? 5) < SEC_REQ[L] ? 2 : 1);
+  if (rngFrom("riot", c.id, S.gday || 0)() >= p) return;
+  h.riots = (h.riots?.season === S.season ? h.riots : { season: S.season, n: 0 }); h.riots.n++;
+  const fine2 = eur(Math.max(2000, att * LV[L].price * 1.5));
+  ledger(h, "out", "Strafen & Auflagen", fine2);
+  h.ghost = (h.ghost || 0) + 1;
+  // Punktabzug nur im Wiederholungsfall UND ohne ausreichendes Sicherheitskonzept (Lizenzstufe unterschritten)
+  const t = firstTeam(S, c), row = t.league ? S.leagues.get(t.league).table.get(t.id) : null;
+  const pts = h.riots.n >= 2 && (h.sec ?? 5) < SEC_REQ[L] && row ? 2 : 0;
+  if (pts) { row.pts -= pts; h.penaltyShown = (h.penaltyShown || 0) + pts; }
+  userNews(S, c.owner, `Sportgericht nach Ausschreitungen beim Heimspiel: ${fmt(fine2)} Geldstrafe und ein Geisterspiel${pts ? `, dazu ${pts} Punkte Abzug – dem Verein fehlt ein ausreichendes Sicherheitskonzept` : ""}. Ein besserer Ordnungsdienst verhindert so etwas.`);
+  news(S, `Sportgericht: ${c.name} muss nach Ausschreitungen ein Geisterspiel austragen${pts ? ` (−${pts} Punkte)` : ""}.`);
 }
 export function ticketOptimum(S, c) {
   const h = c.h, t = firstTeam(S, c), L = Math.min(t.level, 11), save = h.ticket || 1;
@@ -2286,6 +2403,7 @@ function matchFinance(S, hid, aid, r, level, isCup, cup) {
     const h = c.h; const L = Math.min(t.level, 11);
     const won = home ? r.gh > r.ga : r.ga > r.gh;
     if (home) {
+      if (h.ghost > 0) { h.ghost--; userNews(S, c.owner, "Geisterspiel: Heute bleiben die Ränge leer – keine Einnahmen aus Eintritt und Catering."); ledger(h, "out", "Spielbetrieb", LV[L].match); h.lastAtt = 0; continue; }
       const att = attendance(S, c, t, S.teams.get(oid), isCup);
       const price = LV[L].price * h.ticket;
       let ticket = att * price * (1 + 0.8 * sitzShare(h)); if (isCup) ticket *= 0.5;
@@ -2346,6 +2464,8 @@ function humanDaily(S, c, daySeed) {
   if (LV[L].tv) ledger(h, "in", "TV-Gelder", LV[L].tv * per * (h.tvFactor || 1));
   dealsDaily(S, c, per, L);
   creditDaily(S, c, per);
+  auflagenDaily(S, c);
+  presidentDaily(S, c);
   ledger(h, "in", "Sponsoring", (h.sponsor ? h.sponsor.base : LV[L].sponsor * 0.35 * (1 + 0.07 * sl(h, "marketing"))) * per);
   // Fitness, Verletzungen, Krankheiten, Training
   const lvl = (h.intensity || 3) - 1;
@@ -2519,8 +2639,13 @@ function seasonEnd(S, daySeed) {
     const t = firstTeam(S, c);
     c.h.annual.push({ season: S.season, in: L.in, out: L.out, result: tin - tout, cash: c.h.cash, league: t.league ? S.leagues.get(t.league).name : "–", level: t.level, pos: rank.get(t.id)?.pos });
     c.h.tvHist = [...(c.h.tvHist || []), { season: S.season, level: t.level, pos: rank.get(t.id)?.pos ?? 17 }].slice(-5);
-    // Lizenzierung: Liquidität in den DFB/DFL-Ligen
-    if (t.level <= 4 && c.h.cash < 0) { c.h.penalty = t.level <= 3 ? 6 : 3; userNews(S, c.owner, `Lizenz nur unter Auflagen: Das Konto ist im Minus. Nächste Saison startet ${c.name} mit ${c.h.penalty} Punkten Abzug.`); }
+    // Lizenzierung: Auflagen statt sofortiger Strafe – Punktabzug nur, wenn die Frist verstreicht
+    const auf = [];
+    if (c.h.cash < 0) auf.push({ k: "liq", due: AUFLAGE_LIQ_DAY, text: `Liquidität nachweisen: Vereinskonto bis zum ${AUFLAGE_LIQ_DAY}. Spieltag ins Plus bringen` });
+    const eq = equityOf(S, c);
+    if (eq < 0) auf.push({ k: "eq", due: MATCHDAYS, start: eq, text: `Negatives Eigenkapital (${fmt(eq)}) bis zum ${MATCHDAYS}. Spieltag um mindestens ein Viertel abbauen` });
+    c.h.auflagen = auf;
+    if (auf.length) userNews(S, c.owner, `Lizenz unter Auflagen: ${auf.map((x) => x.text).join("; ")}. Wird eine Frist verpasst, gibt es Punktabzug.`);
   }
   // KI-Stärke driftet Richtung Ligamittel, leichte Zufallsänderung
   const rng = rngFrom(daySeed, "drift");

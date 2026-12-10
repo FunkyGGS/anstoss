@@ -5,7 +5,7 @@ export const SPORT_ROLES = ["headcoach", "cotrainer", "taktik", "athletik", "twt
 
 export const ROLES = {
   praesident: {
-    name: "Präsident", area: "Vereinsführung", w: 1.2, effect: "Stärkt alle Bereiche ein wenig: Sponsoren, Zuschauer, Training, Spielstärke und Gesundheit.",
+    name: "Präsident", area: "Vereinsführung", w: 1.2, effect: "Stärkt alle Bereiche ein wenig und kümmert sich um die Lizenz für die höhere Liga: Stufe 1 merkt es kurz vor Saisonende, Stufe 2 ab Saisonmitte, ab Stufe 3 schon zu Saisonbeginn mit Kostenschätzung, ab Stufe 4 zwei Ligen voraus und mit 10 % Nachlass auf Stadionbauten, Stufe 5 erledigt die Ausbauten auf Wunsch selbst.",
     lv: [
       ["Der Dorfälteste", "Kennt jeden Grashalm persönlich, eröffnet die Jahreshauptversammlung mit einem Gedicht von 1974 und hält Excel für einen Waschmittelhersteller."],
       ["Der Vereinsvorsitzende", "Hat ein Klemmbrett, einen Schlüssel fürs Vereinsheim und die Telefonnummer vom Bürgermeister. Mehr braucht es manchmal nicht."],
