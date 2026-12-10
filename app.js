@@ -1,7 +1,7 @@
-import * as E from "./engine.js?v=202612101849";
-import { backend, MODE, kickoff } from "./backend.js?v=202612101849";
-import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612101849";
-import { SCOUT_L1, SCOUT_L1_WINTER, SCOUT_L1_WINDOW, SCOUT_L1_NOWINDOW, SCOUT_WEAK, SCOUT_REASON, SCOUT_REASON_L1, rotate } from "./talk.js?v=202612101849";
+import * as E from "./engine.js?v=202612101915";
+import { backend, MODE, kickoff } from "./backend.js?v=202612101915";
+import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612101915";
+import { SCOUT_L1, SCOUT_L1_WINTER, SCOUT_L1_WINDOW, SCOUT_L1_NOWINDOW, SCOUT_WEAK, SCOUT_REASON, SCOUT_REASON_L1, rotate } from "./talk.js?v=202612101915";
 
 const $app = document.getElementById("app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -699,6 +699,9 @@ function vVerein() {
     ${kasseTip(c)}${E.sl(h, "kasse") ? `<label class="small" style="display:flex;gap:8px;align-items:center"><input style="flex:none" type="checkbox" data-act="ticketAuto" ${h.ticketAuto ? "checked" : ""}> Kassenwart legt die Preise fest${h.ticketAuto ? " (aktiv – eine manuelle Änderung beendet das)" : ""}</label>` : ""}</div>
   <div class="card"><h3>Catering</h3>${venueList("catering", E.CATERING, h.cat ?? 2, (i) => `+${E.CAT_EUR[i].toFixed(2).replace(".", ",")} € je Zuschauer · Betrieb ${eur(E.CAT_UPKEEP[i])}/Saison${i > (h.cat ?? 2) ? ` · Ausbau ${eur(E.CAT_BUILD.slice((h.cat ?? 2) + 1, i + 1).reduce((a, b) => a + b, 0))}` : ""}`)}
     <p class="small muted">Besseres Catering bringt mehr Umsatz je Zuschauer und lockt ein paar Fans mehr an – lohnt sich aber erst, wenn genug Leute kommen. Abbauen kostet nichts.</p></div>
+  <div class="card"><h3>Auswärtsfahrten</h3>${(() => { const tl = h.travel ?? 0, mn = E.TRAVEL_MIN[L] || 0, eff = Math.max(tl, mn);
+    return venueList("travel", E.TRAVEL, eff, (i) => `${E.travelCost(i, L) ? `ca. ${eur(E.travelCost(i, L))} je Auswärtsspiel` : "kostenlos"} · Fitness auswärts ${E.TRAVEL_DRAIN[i] > 1 ? "−" : E.TRAVEL_DRAIN[i] < 1 ? "+" : "±"}${String(Math.round(Math.abs(E.TRAVEL_DRAIN[i] - 1) * Math.min(1, E.travelKm(L) / 200) * 18 * 10) / 10).replace(".", ",")} Punkte${i < mn ? ` · <span class="crit">in dieser Liga nicht erlaubt</span>` : ""}`); })()}
+    <p class="small muted">Durchschnittliche Strecke in der ${esc(E.LV[L].name)}: ${E.travelKm(L)} km (einfach). Je weiter und einfacher die Reise, desto müder kommen die Spieler an. ${E.TRAVEL_MIN[L] ? `In dieser Liga ist mindestens „${esc(E.TRAVEL[E.TRAVEL_MIN[L]][0])}“ vorgeschrieben.` : ""}</p></div>
   <div class="card"><h3>Security</h3>${venueList("security", E.SECURITY, h.sec ?? 1, (i) => `${eur(E.SEC_COST[i])}/Saison · bis ${E.SEC_CAP[i] === Infinity ? "unbegrenzt" : E.SEC_CAP[i].toLocaleString("de-DE")} Zuschauer · Lizenz bis ${secLicense(i)}`)}
     <p class="small muted">Für jede Spielklasse gilt eine Mindeststufe (Lizenz). Fehlt sie, bleibt der Verein trotz Meisterschaft in seiner Liga. Kommen mehr Zuschauer als der Dienst betreuen kann, verhängt der Verband Ordnungsstrafen.
     Aktuell nötig: Stufe ${E.SEC_REQ[L]} · für den Aufstieg${L > 1 ? ` in die ${esc(E.LV[L - 1].name)}: Stufe ${E.SEC_REQ[L - 1]}` : ": –"}.</p></div>
@@ -801,7 +804,7 @@ function vRegeln() {
   ]) + `<div class="scroll" style="margin-top:8px"><table><thead><tr><th>Liga</th><th>Gehaltsfaktor</th><th>Jahresgehalt eines ligatypischen Spielers</th></tr></thead><tbody>${wage}</tbody></table></div>`)}
   ${S0("3. Aufstieg und Lizenz", ul([
     "Wer sportlich aufsteigt, braucht die Lizenz der höheren Liga: Stadionkapazität, Sitzplätze, Flutlicht und Ordnungsdienst. Fehlt etwas, bleibt der Verein trotz Aufstiegsplatz in seiner Liga.",
-    "Ab der Regionalliga muss das Konto für den Aufstieg zusätzlich im Plus sein.",
+    "Ab der Regionalliga muss das Konto für den Aufstieg zusätzlich im Plus sein, und es braucht einen geprüften Jahresabschluss (Steuerberater: Regionalliga Stufe 2, 3. Liga Stufe 3, Bundesligen Stufe 4).",
     "An die Lizenz denkt nur der Präsident – je höher seine Stufe, desto früher und genauer (Stufe 4: 10 % Nachlass auf Stadionbauten, Stufe 5: erledigt die Ausbauten auf Wunsch selbst).",
     "Im Amateurbereich übernehmen Kommune und Landessportbund 50 % der Kosten für Plätze und Flutlicht.",
   ]) + `<div class="scroll" style="margin-top:8px"><table><thead><tr><th>Liga</th><th>Plätze</th><th>Sitzplätze</th><th>Flutlicht</th><th>Ordnungsdienst</th><th>Fair Play</th></tr></thead><tbody>${lic}</tbody></table></div>`)}
@@ -811,6 +814,18 @@ function vRegeln() {
     "Ist das Konto im Minus, gilt eine <b>Transfersperre</b>, bis es wieder ausgeglichen ist.",
     `Beim <b>Jahresabschluss</b> prüft der Verband: Ist das Konto im Minus, muss es bis zum ${E.AUFLAGE_LIQ_DAY}. Spieltag ausgeglichen werden. Ist das Eigenkapital negativ, muss es bis Saisonende um ein Viertel verbessert werden.`,
     "Punktabzug gibt es nur, wenn eine Auflage nicht fristgerecht erfüllt wird: 3 Punkte, ab der 3. Liga 6 Punkte.",
+    "<b>Bilanz:</b> Aktiva sind Sachanlagen (Stadion, Plätze, Gebäude), Spielerwerte (Ablösen inkl. Beraterhonorar, über die Vertragslaufzeit abgeschrieben) und Kasse; Passiva sind Kredite und Eigenkapital. Der Jahresüberschuss ist die Veränderung des Eigenkapitals ohne Investoren-Einlagen.",
+    `<b>Steuern:</b> Bis zur Regionalliga ist der Verein ein gemeinnütziger e.V. – besteuert werden nur Sponsoring, Werbung, Catering, Fanartikel und Parkgebühren, wenn sie zusammen über ${eur(E.TAX_EV_LIMIT)} liegen (${Math.round(E.TAX_EV_RATE * 1000) / 10} % davon). Ab der 3. Liga ist die Profiabteilung eine Kapitalgesellschaft: ${Math.round(E.TAX_PRO * 100)} % auf den Jahresüberschuss, Verluste werden vorgetragen.`,
+    "<b>Steuerberater:</b> Ohne Berater wird geschätzt (+10 %) und es drohen Betriebsprüfungen mit Nachzahlung. Stufe 3 ist neutral, Stufe 4–5 senken die Steuerlast legal um 5–15 %.",
+    `<b>Mitglieder</b> zahlen zum Saisonstart je ${E.MEMBER_FEE} € an die Fußballabteilung. Ihre Zahl wächst mit Erfolg, Beliebtheit, Jugendarbeit und Marketing.`,
+    "<b>Dauerkarten</b> werden zum Saisonstart verkauft. Je mehr Rabatt, desto mehr Käufer. Inhaber kommen fast immer, zahlen pro Spiel aber weniger. Im Pokal gelten sie nicht.",
+    `<b>Beraterhonorare:</b> Ab der Regionalliga fallen bei jeder Ablöse ${Math.round(E.AGENT_FEE * 100)} % zusätzlich an. Sie zählen beim Financial Fair Play zu den Kaderkosten.`,
+  ]))}
+  ${S0("4a. Auswärtsfahrten", ul([
+    "Wie die Mannschaft reist, entscheidest du im Reiter Verein: Privat-Pkw, Öffis, Vereinsbulli, Reisebus, Mannschaftsbus mit Hotel oder Charterflug.",
+    "Die Kosten hängen von der Reiseart und der Entfernung ab – in der Kreisliga sind es ein paar Kilometer, in der Bundesliga im Schnitt 500.",
+    "Auf langen Strecken kommen die Spieler mit einfacher Anreise müde an (bis zu −1,8 Fitnesspunkte), mit Hotel oder Flug ausgeruht (bis zu +1,8).",
+    `Mindeststufe: 3. Liga und 2. Bundesliga „${esc(E.TRAVEL[3][0])}“, Bundesliga „${esc(E.TRAVEL[4][0])}“.`,
   ]))}
   ${S0("5. Financial Fair Play", ul([
     `Gilt ab der ${esc(E.LV[E.FFP_FROM].name)} aufwärts.`,
@@ -827,6 +842,10 @@ function vRegeln() {
     "Personal und Gebäude ergänzen sich, die Gesamtwirkung ist aber gedeckelt: Verletzungsrisiko höchstens −40 %, Ausfallzeit höchstens −45 %, Fitnessverlust höchstens −20 %, Erholung höchstens +40 %.",
     "Fanshop und Parkplätze wirken je Stufe nur bis zu einer bestimmten Zuschauerzahl. Größere Stufen lohnen sich erst in höheren Ligen.",
     "Gebäude kosten Unterhalt. Zurückbauen ist kostenlos, bringt aber kein Geld zurück.",
+  ]))}
+  ${S0("7a. Ereignisse", ul([
+    "Im Schnitt passieren pro Saison etwa zwei unerwartete Dinge – gute und schlechte: ein Sponsor in Schwierigkeiten, ein Unwetter, ein Einbruch im Vereinsheim, eine Erbschaft, ein Zuschuss der Gemeinde, ein Fernsehbericht und mehr.",
+    "Zwischen zwei Ereignissen liegen immer mindestens acht Tage.",
   ]))}
   ${S0("8. Wer warnt wovor?", ul([
     "<b>Präsident:</b> fehlende Voraussetzungen für die Lizenz der höheren Liga.",
@@ -882,6 +901,18 @@ function vFinanzen() {
   return `<h2>Finanzen</h2><p class="sub">Laufende Saison bis heute · Kontostand <b>${eur(h.cash)}</b></p>
   <div class="grid g2"><div class="card"><h3>Einnahmen</h3><table><tbody>${list(h.ledger.in)}<tr><td><b>Summe</b></td><td class="r"><b>${eur(tin)}</b></td></tr></tbody></table></div>
   <div class="card"><h3>Ausgaben</h3><table><tbody>${list(h.ledger.out)}<tr><td><b>Summe</b></td><td class="r"><b>${eur(tout)}</b></td></tr></tbody></table></div></div>
+  <div class="grid g2" style="margin-top:14px">
+  <div class="card"><h3>Mitglieder & Dauerkarten</h3><div class="kv"><label>Mitglieder</label><span>${(h.members || 0).toLocaleString("de-DE")} <span class="small muted">(je ${E.MEMBER_FEE} € für die Fußballabteilung, Zahlung zum Saisonstart)</span></span>
+    <label>Dauerkarten</label><span>${h.dk?.season === S().season ? `${h.dk.n.toLocaleString("de-DE")} verkauft (${Math.round(h.dk.rab * 100)} % Rabatt)` : "–"}</span></div>
+    <p class="small" style="margin-top:8px">Rabatt für die nächste Saison: ${[0, 0.1, 0.2, 0.3, 0.4].map((r) => (h.dkRabatt ?? 0.2) === r ? `<span class="pill">${r * 100} %</span>` : btn(`${r * 100} %`, "dkRabatt", { r }, "btn sm")).join(" ")}</p>
+    <p class="small muted">Mehr Rabatt = mehr Dauerkarten. Das Geld kommt zum Saisonstart, und die Inhaber kommen fast immer – auch wenn es sportlich nicht läuft. Dafür bringen sie pro Spiel weniger als Einzeltickets. Mitglieder werden mit Erfolg, Beliebtheit und Jugendarbeit mehr.</p></div>
+  <div class="card"><h3>Bilanz</h3>${(() => { const b = h.annual.at(-1)?.bil, nowA = E.assetValue(S(), c), nowP = E.playerBook(S(), h), nowK = E.debtOf(h), nowE = E.equityOf(S(), c);
+    const row = (t, x, y) => `<tr><td>${t}</td><td class="r">${x == null ? "–" : eur(x)}</td><td class="r">${eur(y)}</td></tr>`;
+    return `<table><thead><tr><th></th><th class="r">Letzter Abschluss</th><th class="r">Heute</th></tr></thead><tbody>
+      <tr><td colspan="3" class="small muted">Aktiva</td></tr>${row("Sachanlagen (Stadion, Plätze, Gebäude)", b?.anlagen, nowA)}${row("Spielerwerte (Ablösen, abgeschrieben)", b?.spieler, nowP)}${row("Kasse", b?.kasse, h.cash)}
+      <tr><td colspan="3" class="small muted">Passiva</td></tr>${row("Kredite", b?.kredite, nowK)}${row("<b>Eigenkapital</b>", b?.ek, nowE)}
+      ${b?.jue != null ? `<tr><td>Jahresüberschuss (ohne Einlagen)</td><td class="r ${b.jue >= 0 ? "ok" : "crit"}">${eur(b.jue)}</td><td></td></tr>` : ""}</tbody></table>
+      <p class="small muted">Ablösen und Beraterhonorare werden über die Vertragslaufzeit abgeschrieben. Steuern: bis zur Regionalliga nur auf Sponsoring, Werbung, Catering und Fanartikel über ${eur(E.TAX_EV_LIMIT)} (gemeinnütziger e.V.), ab der 3. Liga ${Math.round(E.TAX_PRO * 100)} % auf den Jahresüberschuss (Kapitalgesellschaft, mit Verlustvortrag). Ohne Steuerberater wird geschätzt – das wird teurer.</p>`; })()}</div></div>
   <div class="card" style="margin-top:14px"><h3>Ergebnis laufende Saison: <span class="${tin - tout >= 0 ? "ok" : "crit"}">${eur(tin - tout)}</span></h3>
     ${E.LV[L].tv ? `<p class="small">TV-Gelder: Faktor <b>${(h.tvFactor || 1).toFixed(2)}</b> aus der Fünfjahreswertung (Platzierungen der letzten Spielzeiten, die jüngste zählt am meisten).</p>` : ""}
     ${(() => { const f = E.ffpStatus(S(), c), pct = Math.round(f.ratio * 100), cls = f.ratio > 0.8 ? "crit" : f.ratio > 0.7 ? "warn" : "";
@@ -900,8 +931,8 @@ function vFinanzen() {
     <div class="kv" style="margin-top:10px"><label>Vereinseigentum (Zeitwert)</label><span>${eur(E.assetValue(S(), c))}</span><label>Beleihungswert</label><span>${eur(E.collateralValue(S(), c))} <span class="small muted">(von der Bank als Sicherheit anerkannt)</span></span>
       <label>Kredite gesamt</label><span>${eur(E.debtOf(h))}</span><label>Eigenkapital</label><span class="${E.equityOf(S(), c) < 0 ? "crit" : ""}">${eur(E.equityOf(S(), c))}</span></div>
     <p class="small muted">Kreditrahmen: ${eur(E.creditLimit(S(), c))} (ein halber Jahresumsatz plus Beleihungswert, abzüglich laufender Kredite) · Zinssatz ${(E.creditRate(S(), c) * 100).toFixed(1)} % (teurer, wenn das Konto im Minus ist). Zins und Tilgung werden täglich abgebucht.</p></div></div>
-  <div class="card" style="margin-top:14px"><h3>Jahresabschlüsse</h3>${h.annual.length ? `<div class="scroll"><table><thead><tr><th>Saison</th><th>Liga</th><th class="r">Platz</th><th class="r">Einnahmen</th><th class="r">Ausgaben</th><th class="r">Ergebnis</th><th class="r">Kontostand</th></tr></thead><tbody>
-    ${h.annual.slice().reverse().map((a) => `<tr><td>${a.season}</td><td class="small">${esc(a.league)}</td><td class="r">${a.pos != null ? a.pos + 1 : "–"}</td><td class="r">${eur(sum(a.in))}</td><td class="r">${eur(sum(a.out))}</td><td class="r ${a.result >= 0 ? "ok" : "crit"}">${eur(a.result)}</td><td class="r">${eur(a.cash)}</td></tr>`).join("")}</tbody></table></div>
+  <div class="card" style="margin-top:14px"><h3>Jahresabschlüsse</h3>${h.annual.length ? `<div class="scroll"><table><thead><tr><th>Saison</th><th>Liga</th><th class="r">Platz</th><th class="r">Einnahmen</th><th class="r">Ausgaben</th><th class="r">Ergebnis (Kasse)</th><th class="r">Jahresüberschuss</th><th class="r">Eigenkapital</th><th class="r">Kontostand</th></tr></thead><tbody>
+    ${h.annual.slice().reverse().map((a) => `<tr><td>${a.season}</td><td class="small">${esc(a.league)}</td><td class="r">${a.pos != null ? a.pos + 1 : "–"}</td><td class="r">${eur(sum(a.in))}</td><td class="r">${eur(sum(a.out))}</td><td class="r ${a.result >= 0 ? "ok" : "crit"}">${eur(a.result)}</td><td class="r">${a.bil?.jue != null ? eur(a.bil.jue) : "–"}</td><td class="r">${a.bil ? eur(a.bil.ek) : "–"}</td><td class="r">${eur(a.cash)}</td></tr>`).join("")}</tbody></table></div>
     <details style="margin-top:8px"><summary class="muted small">Details letzter Abschluss</summary>${(() => { const a = h.annual.at(-1); return `<div class="grid g2" style="margin-top:8px"><table><tbody>${list(a.in)}</tbody></table><table><tbody>${list(a.out)}</tbody></table></div>`; })()}</details>`
     : '<p class="muted">Der erste Jahresabschluss entsteht am Saisonumbruch (Tag 35).</p>'}</div>`;
 }

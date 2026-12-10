@@ -2,10 +2,10 @@
 // Alle Mitspieler berechnen aus denselben Daten (Welt + Tages-Seeds + Aktionen) denselben Spielstand.
 // Keine Math.random-Aufrufe: alle Zufallszahlen kommen aus Seeds.
 
-import { UEFA_CLUBS, UEFA_COUNTRIES, UEFA_QUOTA, UEFA_COMPS, GER_SEASON1 } from "./euro.js?v=202612101849";
-import { pickNat, natName, NATS } from "./names.js?v=202612101849";
-import { ROLES, SPORT_ROLES, ROLE_ORDER, staffSalary } from "./staff.js?v=202612101849";
-import { TAKTIK_L1, TAKTIK_L1_WINTER, TAKTIK_L1_TOP, TAKTIK_L1_BOTTOM, TAKTIK_CMP, TAKTIK_LAST, TAKTIK_PATTERN, TAKTIK_TRAIT, TAKTIK_TIP, rotate } from "./talk.js?v=202612101849";
+import { UEFA_CLUBS, UEFA_COUNTRIES, UEFA_QUOTA, UEFA_COMPS, GER_SEASON1 } from "./euro.js?v=202612101915";
+import { pickNat, natName, NATS } from "./names.js?v=202612101915";
+import { ROLES, SPORT_ROLES, ROLE_ORDER, staffSalary } from "./staff.js?v=202612101915";
+import { TAKTIK_L1, TAKTIK_L1_WINTER, TAKTIK_L1_TOP, TAKTIK_L1_BOTTOM, TAKTIK_CMP, TAKTIK_LAST, TAKTIK_PATTERN, TAKTIK_TRAIT, TAKTIK_TIP, rotate } from "./talk.js?v=202612101915";
 export const SEASON_DAYS = 35;          // 34 Spieltage + 1 Tag Saisonumbruch
 export const MATCHDAYS = 34;
 export const LEAGUE_SIZE = 18;
@@ -224,7 +224,7 @@ export function assetValue(S, c) {
 }
 export const collateralValue = (S, c) => eur(assetValue(S, c) * 0.6);   // Beleihungswert: was die Bank als Sicherheit anerkennt
 export const debtOf = (h) => (h.credits || []).reduce((a, x) => a + x.rest, 0);
-export const equityOf = (S, c) => eur(c.h.cash + assetValue(S, c) - debtOf(c.h));
+export const equityOf = (S, c) => eur(c.h.cash + assetValue(S, c) + playerBook(S, c.h) - debtOf(c.h));
 export function creditLimit(S, c) {
   const h = c.h, L = Math.min(firstTeam(S, c).level, 11);
   const last = h.annual.at(-1); const rev = last ? Object.values(last.in).reduce((a, b) => a + b, 0) - (last.in["Einlagen Investor"] || 0) - (last.in["Kredite"] || 0) : LV[L].sponsor + LV[L].tv;
@@ -245,11 +245,36 @@ export function ffpStatus(S, c, led = c.h.ledger, final = false) {
   const rev = Object.entries(led.in).reduce((a, [k, v]) => a + (k === "Einlagen Investor" || k === "Kredite" ? 0 : v), 0);
   const hist = (h.trHist || []).filter((x) => x.season >= S.season - 2 && x.season < S.season);
   const amort = (hist.reduce((a, x) => a + x.out, 0) + (led.out["Transfers"] || 0)) / 3;
-  const cost = (led.out["Gehälter Spieler"] || 0) + (led.out["Prämien Spieler"] || 0) + amort;
+  const cost = (led.out["Gehälter Spieler"] || 0) + (led.out["Prämien Spieler"] || 0) + (led.out["Beraterhonorare"] || 0) + amort;
   // Hochrechnung aufs ganze Jahr, solange die Saison läuft
   const f = final ? 1 : Math.max(1, SEASON_DAYS / Math.max(1, Math.min(S.day, SEASON_DAYS)));
   const base = Math.max(rev * f, typicalRevenue(L));   // Untergrenze: ligaübliche Einnahmen – kleine/neue Vereine werden nicht erdrosselt
   return { rev: eur(rev * f), cost: eur(cost * f), base: eur(base), limit: eur(base * FFP_LIMIT), ratio: cost * f / Math.max(1, base) };
+}
+// Steuern beim Jahresabschluss: Profiabteilung (ab 3. Liga) als Kapitalgesellschaft, darunter gemeinnütziger e.V.
+function taxAssess(S, c) {
+  const h = c.h, t = firstTeam(S, c), L = Math.min(t.level, 11), adv = sl(h, "steuer");
+  let tax = 0, base = 0, kind;
+  if (L <= 3) {
+    kind = "Körperschaft- und Gewerbesteuer";
+    const profit = h.ekStart != null ? equityOf(S, c) - h.ekStart - (h.ledger.in["Einlagen Investor"] || 0) : 0;
+    const carry = h.lossCarry || 0;
+    if (profit <= 0) { h.lossCarry = carry + (-profit); return; }
+    base = Math.max(0, profit - carry); h.lossCarry = Math.max(0, carry - profit);
+    tax = base * TAX_PRO;
+  } else {
+    kind = "Steuer auf den wirtschaftlichen Geschäftsbetrieb";
+    const econ = ECON_IN.reduce((a, k) => a + (h.ledger.in[k] || 0), 0);
+    if (econ <= TAX_EV_LIMIT) return;
+    base = econ; tax = econ * TAX_EV_RATE;
+  }
+  tax = eur(tax * TAX_ADV_F[adv]);
+  if (!tax) return;
+  ledger(h, "out", "Steuern", tax);
+  let msg = `Steuern: ${kind} ${fmt(tax)}${adv >= 4 ? " – dank Steuerberater legal optimiert" : !adv ? " – ohne Steuerberater geschätzt, mit Verspätungszuschlag" : ""}.`;
+  // Betriebsprüfung: ohne guten Berater drohen Nachzahlungen
+  if (adv <= 1 && rngFrom("audit", c.id, S.season)() < (adv ? 0.1 : 0.2)) { const nz = eur(tax * 0.25 + 1000); ledger(h, "out", "Steuern", nz); msg += ` Betriebsprüfung: ${fmt(nz)} Nachzahlung samt Zinsen.`; }
+  userNews(S, c.owner, msg);
 }
 function ffpAssess(S, c) {
   const h = c.h, t = firstTeam(S, c), st = ffpStatus(S, c, h.ledger, true);
@@ -325,6 +350,39 @@ export function kasseHints(S, c) {
   for (const x of found) if (x.lines[lvl]) out.push(x.lines[lvl]);
   return out;
 }
+
+// ---------------------------------------------------------------- Reisekosten
+export const TRAVEL = [
+  ["Privat-Pkw", "Die Spieler fahren selbst – kostet nichts, auf langen Strecken kommen sie aber müde an."],
+  ["Öffis", "Gruppenticket mit Bahn und Bus. Günstig, aber Umsteigen und Verspätungen zehren an den Kräften."],
+  ["Vereinsbulli", "Zwei Neunsitzer mit Vereinswappen. Flexibel, aber eng."],
+  ["Reisebus", "Gemieteter Reisebus mit Fahrer – die Mannschaft reist gemeinsam und entspannt."],
+  ["Mannschaftsbus mit Hotel", "Eigener Mannschaftsbus, Anreise am Vortag mit Hotelübernachtung."],
+  ["Charterflug", "Abflug vom Regionalflughafen, Hotel am Spielort – volle Frische, voller Preis."],
+];
+export const TRAVEL_FIX = [0, 0, 50, 400, 3500, 15000], TRAVEL_KM_EUR = [0, 0.8, 0.6, 2.5, 3, 30];
+export const TRAVEL_DRAIN = [1.08, 1.1, 1.04, 1, 0.95, 0.9];   // Fitnessverlust auswärts (wirkt mit der Entfernung)
+export const TRAVEL_MIN = { 1: 4, 2: 3, 3: 3 };                 // Mindeststufe in den Profiligen
+export const travelKm = (L) => ({ 1: 500, 2: 450, 3: 350, 4: 200, 5: 120, 6: 70, 7: 40, 8: 25 }[L] || 15);
+export const travelLevel = (S, c) => { const L = Math.min(firstTeam(S, c).level, 11); return Math.max(c.h.travel ?? 0, TRAVEL_MIN[L] || 0); };
+export const travelCost = (lvl, L) => eur(TRAVEL_FIX[lvl] + TRAVEL_KM_EUR[lvl] * travelKm(L) * 2);
+
+// ---------------------------------------------------------------- Mitglieder, Dauerkarten, Berater
+export const MEMBERS_BASE = { 1: 60000, 2: 20000, 3: 6000, 4: 2000, 5: 900, 6: 500, 7: 350, 8: 250, 9: 180, 10: 120, 11: 80 };
+export const MEMBER_FEE = 25;   // Anteil des Mitgliedsbeitrags, der der Fußballabteilung zufließt (€/Jahr)
+export const DK_SHARE = { 1: 0.55, 2: 0.45, 3: 0.35, 4: 0.25, 5: 0.2, 6: 0.15, 7: 0.12, 8: 0.1, 9: 0.08, 10: 0.06, 11: 0.05 };
+export const AGENT_FEE = 0.08;  // Beraterhonorar auf Ablösen ab der Regionalliga
+export const agentFee = (L, price) => (L <= 4 && price > 0 ? eur(price * AGENT_FEE) : 0);
+
+// ---------------------------------------------------------------- Steuern & Steuerberater
+export const TAX_PRO = 0.3;            // Kapitalgesellschaft (Profiabteilung ab der 3. Liga): Körperschaft- und Gewerbesteuer
+export const TAX_EV_LIMIT = 45000;     // e.V.: Besteuerungsgrenze für den wirtschaftlichen Geschäftsbetrieb
+export const TAX_EV_RATE = 0.3 * 0.2;  // e.V.: 30 % auf pauschal 20 % Gewinn dieser Einnahmen
+export const TAX_ADV_F = [1.1, 1.05, 1, 0.95, 0.9, 0.85];   // ohne Berater teurer (Schätzung, Zuschläge), Profis optimieren legal
+export const TESTAT_REQ = { 1: 4, 2: 4, 3: 3, 4: 2 };      // geprüfter Jahresabschluss: nötige Stufe Steuerberater für die Lizenz
+const ECON_IN = ["Catering & Fanartikel", "Merchandising", "Namensrechte", "Ausrüster", "Sponsoring", "Parkgebühren"];
+// Spielerwerte: Ablösen werden über die Vertragslaufzeit abgeschrieben
+export const playerBook = (S, h) => eur(h.players.reduce((a, p) => a + (p.book ? p.book.cost * Math.max(0, p.book.until - S.season) / Math.max(1, p.book.until - p.book.from + 1) : 0), 0));
 
 export const AUFLAGE_LIQ_DAY = 10;
 const auflageTarget = (x) => x.k === "eq" ? eur(x.start * 0.75) : 0;
@@ -972,6 +1030,28 @@ const PRES_LICENSE_LINE = [null,
   (x) => `„Planung ${LV[x.L].name}: ${x.issues.join(", ")} – ${costTxt(x.cost)}. Mit der Kommune habe ich 10 % Nachlass ausgehandelt.“`,
   (x) => `„Masterplan ${LV[x.L].name}: ${x.issues.join(", ")} – ${costTxt(x.cost)}.“`];
 export const presidentLine = (h, x) => PRES_LICENSE_LINE[sl(h, "praesident")]?.(x) || "";
+// Seltene Ereignisse: im Schnitt etwa zwei pro Saison und Verein
+const EVENTS = [
+  { w: 2, ok: (S, h) => !!h.sponsor && h.sponsor.base > 0, run: (S, c, h, L) => { h.sponsor.base = eur(h.sponsor.base * 0.6); return `Schlechte Nachrichten: Hauptsponsor ${h.sponsor.name} steckt in finanziellen Schwierigkeiten und zahlt für den Rest der Saison nur noch 60 %.`; } },
+  { w: 3, ok: () => true, run: (S, c, h, L) => { const k = eur(Math.max(400, LV[L].fixed * 0.06)); ledger(h, "out", "Ereignisse", k); return `Unwetter! Der Platz stand unter Wasser – Reparatur und Drainage kosten ${fmt(k)}.`; } },
+  { w: 2, ok: (S, h, L) => L >= 5, run: (S, c, h, L) => { const k = eur(LV[L].sponsor * 0.25); ledger(h, "in", "Zuschüsse & Spenden", k); return `Der Bürgermeister ist begeistert vom Jugendturnier auf eurem Gelände: Die Gemeinde gibt ${fmt(k)} Zuschuss.`; } },
+  { w: 2, ok: () => true, run: (S, c, h, L) => { const k = eur(Math.max(500, LV[L].fixed * 0.15)); ledger(h, "in", "Zuschüsse & Spenden", k); return `Ein langjähriges Mitglied hat dem Verein ${fmt(k)} vermacht. Danke, Hermann!`; } },
+  { w: 2, ok: () => true, run: (S, c, h, L) => { const k = eur(Math.max(300, LV[L].match * 3)); ledger(h, "out", "Ereignisse", k); return `Einbruch im Vereinsheim: Die Kasse vom Getränkeverkauf und zwei Sätze Trikots sind weg – Schaden ${fmt(k)}.`; } },
+  { w: 2, ok: (S, h) => (h.ground?.light || 0) > 0, run: (S, c, h, L) => { const k = eur(LIGHT_COST[h.ground.light] * 0.03); ledger(h, "out", "Ereignisse", k); return `Flutlichtmast defekt – die Reparatur kostet ${fmt(k)}.`; } },
+  { w: 2, ok: () => true, run: (S, c, h) => { h.popularity = clamp(h.popularity + 0.05, 0.5, 2.5); return "Die Lokalzeitung bringt eine große Serie über euren Verein – die Beliebtheit steigt."; } },
+  { w: 1, ok: (S, h, L) => L <= 4, run: (S, c, h, L) => { const k = eur(LV[L].match * 2 * (1 - 0.12 * (h.sec ?? 1))); ledger(h, "out", "Strafen & Auflagen", k); return `Pyrotechnik im Fanblock: Das Sportgericht verhängt ${fmt(k)} Geldstrafe.`; } },
+  { w: 1, ok: (S, h, L) => L >= 6, run: (S, c, h) => { h.popularity = clamp(h.popularity + 0.08, 0.5, 2.5); h.members = Math.round((h.members || 0) * 1.05); return "Ein Regionalsender dreht eine Reportage über euren Verein – neue Mitglieder melden sich an."; } },
+];
+function eventsDaily(S, c) {
+  const h = c.h; if (S.day < 2 || S.day > MATCHDAYS) return;
+  if ((S.gday || 0) - (h.lastEvent || -99) < 8) return;
+  const r = rngFrom("event", c.id, S.gday || 0); if (r() >= 0.06) return;
+  const L = Math.min(firstTeam(S, c).level, 11);
+  const pool = EVENTS.filter((e) => e.ok(S, h, L)); const tot = pool.reduce((a, e) => a + e.w, 0);
+  let x = r() * tot; const ev = pool.find((e) => (x -= e.w) < 0) || pool[0];
+  h.lastEvent = S.gday || 0; h._ev = (h._ev || 0) + 1;
+  userNews(S, c.owner, "Ereignis: " + ev.run(S, c, h, L));
+}
 function presidentDaily(S, c) {
   const h = c.h, lvl = sl(h, "praesident"); if (!lvl) return;
   const notes = presidentLicense(S, c);
@@ -1000,6 +1080,7 @@ export function licenseIssues(S, c, L) {
   const out = [];
   if ((h.sec ?? 5) < SEC_REQ[Math.min(L, 12)]) out.push(`Security-Stufe ${SEC_REQ[Math.min(L, 12)]}`);
   if (L <= 4 && h.cash < 0) out.push("positiver Kontostand (Liquiditätsnachweis)");
+  if (TESTAT_REQ[L] && sl(h, "steuer") < TESTAT_REQ[L]) out.push(`geprüfter Jahresabschluss (Steuerberater Stufe ${TESTAT_REQ[L]})`);
   const R = STADIUM_REQ[L];
   if (R) {
     if (capacity(h) < R.cap) out.push(`${R.cap.toLocaleString("de-DE")} Plätze`);
@@ -1648,6 +1729,18 @@ function seasonStartHuman(S, c, initial = false) {
   if (h.penalty && t.league) { const row = S.leagues.get(t.league).table.get(t.id); if (row) row.pts -= h.penalty; h.penaltyShown = h.penalty; h.penalty = 0; }
   if (h.gf) { h.gf.spent = 0; h.gf.replan = true; }
   if (!initial) h.ledger = newLedger();
+  h.ekStart = equityOf(S, c);
+  // Mitglieder: wachsen mit Erfolg, Beliebtheit und Jugendarbeit
+  const last = h.annual?.at(-1);
+  const target = MEMBERS_BASE[L] * Math.pow(h.popularity, 0.7) * (1 + 0.05 * (h.fac?.jugend || 0) + 0.02 * sl(h, "marketing")) * (last?.pos && last.pos <= 3 ? 1.05 : 1);
+  h.members = Math.round(h.members == null ? target : h.members + (target - h.members) * 0.3);
+  if (!initial) { ledger(h, "in", "Mitgliedsbeiträge", h.members * MEMBER_FEE); userNews(S, c.owner, `Mitgliedsbeiträge: ${h.members.toLocaleString("de-DE")} Mitglieder zahlen ${fmt(h.members * MEMBER_FEE)} an die Fußballabteilung.`); }
+  // Dauerkarten: je mehr Rabatt, desto mehr Käufer
+  const rab = h.dkRabatt ?? 0.2, expAtt = attendance(S, c, t, null, false);
+  const n = Math.round(Math.min(capacity(h) * 0.8, expAtt * DK_SHARE[L] * Math.sqrt(h.popularity) * (0.4 + 3 * rab)));
+  const dkRev = eur(n * LV[L].price * h.ticket * 17 * (1 - rab));
+  h.dk = { season: S.season, n, rab };
+  if (n && dkRev) { ledger(h, "in", "Dauerkarten", dkRev); userNews(S, c.owner, `Dauerkarten: ${n.toLocaleString("de-DE")} verkauft (${Math.round(rab * 100)} % Rabatt) – ${fmt(dkRev)} vorab eingenommen.`); }
 }
 const SP1 = ["Autohaus", "Bäckerei", "Sparkasse", "Stadtwerke", "Brauerei", "Getränke", "Elektro", "Bau", "Versicherung", "Optik", "Logistik", "Immobilien", "Pflegedienst", "Dachdecker", "Fahrschule", "Energie", "IT-Systeme", "Möbelhaus"];
 const SP2 = ["Nord", "Süd", "Weser", "Leine", "Hansa", "Union", "Krüger", "Meyer", "Schulte", "Hoffmann", "Becker", "Lange", "Brandt", "Vogel", "Heide", "Sonne", "Delta", "Kronen"];
@@ -1762,7 +1855,8 @@ function gfDaily(S, c, daySeed) {
       const mk = marketFor(S, c, daySeed).filter((p) => (gap === "TW" ? p.pos === "TW" : POS_GROUP[p.pos] === gap && p.pos !== "TW") && p.price <= Math.min(budgetLeft, h.cash));
       if (mk.length) {
         const pick = g >= 3 ? mk.sort((a, b) => b.max / Math.max(1, b.price) - a.max / Math.max(1, a.price))[0] : mk[Math.floor(rng() * mk.length)];
-        ledger(h, "out", "Transfers", pick.price); h.gf.spent = (h.gf.spent || 0) + pick.price;
+        const gfee = agentFee(clubLevel(S, c), pick.price);
+        ledger(h, "out", "Transfers", pick.price); if (gfee) ledger(h, "out", "Beraterhonorare", gfee); h.gf.spent = (h.gf.spent || 0) + pick.price + gfee;
         S.taken.add(pick.id); S.freeAgents = S.freeAgents.filter((x) => x.id !== pick.id);
         h.players.push({ id: "h" + c.id + ":" + pick.id, name: pick.name, nat: pick.nat, pos: pick.pos, age: pick.age, a: { ...pick.a }, max: pick.max, pot: pick.pot, wage: wageOf(pick.max, clubLevel(S, c)), fit: 100, inj: null, ban: 0, s: newStats(), c: newStats() });
         userNews(S, c.owner, `GF Sport verpflichtet ${pick.name} (${pick.pos}, ${pick.max.toFixed(2)}) für ${fmt(pick.price)}.`);
@@ -2126,6 +2220,19 @@ export function applyAction(S, a, userName, daySeed) {
       h.gf.replan = true;
       return true;
     }
+    case "travel": {
+      if (!h) return fail("Kein Verein.");
+      const lvl = clamp(Math.round(Number(P.lvl)) || 0, 0, 5), L = Math.min(firstTeam(S, club).level, 11);
+      if (lvl < (TRAVEL_MIN[L] || 0)) return fail(`In der ${LV[L].name} ist mindestens „${TRAVEL[TRAVEL_MIN[L]][0]}“ vorgeschrieben.`);
+      h.travel = lvl; userNews(S, a.user_id, `Auswärtsfahrten ab jetzt: ${TRAVEL[lvl][0]} (ca. ${fmt(travelCost(lvl, L))} je Auswärtsspiel).`);
+      return true;
+    }
+    case "dkRabatt": {
+      if (!h) return fail("Kein Verein.");
+      h.dkRabatt = clamp(Number(P.r) || 0, 0, 0.4);
+      userNews(S, a.user_id, `Dauerkarten-Rabatt für die nächste Saison: ${Math.round(h.dkRabatt * 100)} %.`);
+      return true;
+    }
     case "presAuto": {
       if (!h) return fail("Kein Verein.");
       if (sl(h, "praesident") < 5) return fail("Das übernimmt erst ein Präsident der höchsten Stufe.");
@@ -2169,17 +2276,20 @@ export function applyAction(S, a, userName, daySeed) {
         if (!m.from || m.age > 23) return fail("Ausleihen geht nur bei jungen Spielern (bis 23) anderer Vereine.");
         price = eur(valueOf(m) * 0.08);
       }
-      if (h.cash < price) return fail("Nicht genug Geld.");
+      const fee = mode === "loan" ? 0 : agentFee(clubLevel(S, club), price);
+      if (h.cash < price + fee) return fail("Nicht genug Geld.");
       const yrs = mode === "loan" ? 1 : clamp(Math.round(Number(P.years)) || 2, 1, 5);
       const off = contractOffers(m, yrs, !!P.clause, clubLevel(S, club)).find((o) => o.kind === (CT_KINDS[P.kind] ? P.kind : "mix"));
       if (m.age >= 33 && yrs > 2) return fail(`${m.name} unterschreibt in seinem Alter höchstens 2 Jahre.`);
       ledger(h, "out", mode === "loan" ? "Leihgebühren" : "Transfers", price);
+      if (fee) ledger(h, "out", "Beraterhonorare", fee);
       S.taken.add(m.id); S.freeAgents = S.freeAgents.filter((x) => x.id !== m.id);
       const np = { id: "h" + club.id + ":" + m.id, name: m.name, nat: m.nat, pos: m.pos, age: m.age, a: { ...m.a }, max: m.max, pot: m.pot, wage: off.base,
         fit: m.inj ? 0 : 100, form: 0, inj: null, ban: 0, s: newStats(), c: newStats(), mood: 70, joined: S.gday || 0 };
       setContract(np, off, mode === "loan" ? S.season : ctUntil(S, yrs));
       if (mode === "loan") np.loan = { from: m.from, until: S.season };
       if (P.clause && mode !== "loan") np.ct.clause = eur(valueOf(m) * 1.6);
+      if (mode !== "loan" && price + fee > 0) np.book = { cost: price + fee, from: S.season, until: np.ct.until };
       h.players.push(np);
       chemistryHit(h, 4);
       if (m.from) { const ft = S.teams.get(m.from); ft.str = r2(ft.str * (mode === "loan" ? 0.999 : 0.997)); }
@@ -2496,10 +2606,13 @@ function matchFinance(S, hid, aid, r, level, isCup, cup) {
     const won = home ? r.gh > r.ga : r.ga > r.gh;
     if (home) {
       if (h.ghost > 0) { h.ghost--; userNews(S, c.owner, "Geisterspiel: Heute bleiben die Ränge leer – keine Einnahmen aus Eintritt und Catering."); ledger(h, "out", "Spielbetrieb", LV[L].match); h.lastAtt = 0; continue; }
-      const att = attendance(S, c, t, S.teams.get(oid), isCup);
+      let att = attendance(S, c, t, S.teams.get(oid), isCup);
+      // Dauerkarteninhaber kommen fast immer – auch wenn es sportlich nicht läuft
+      const dk = isCup ? 0 : (h.dk?.season === S.season ? h.dk.n : 0);
+      if (dk) att = Math.min(Math.max(att, Math.round(dk * 0.9)), capacity(h));
       h.lastAtt = att;
       const price = LV[L].price * h.ticket;
-      let ticket = att * price * (1 + 0.8 * sitzShare(h)); if (isCup) ticket *= 0.5;
+      let ticket = Math.max(0, att - dk) * price * (1 + 0.8 * sitzShare(h)); if (isCup) ticket *= 0.5;
       ledger(h, "in", "Zuschauer", ticket);
       ledger(h, "in", "Catering & Fanartikel", att * CAT_EUR[h.cat ?? 2] * (1 + 0.1 * venueScore(h)));
       merchSale(S, c, att);
@@ -2507,7 +2620,14 @@ function matchFinance(S, hid, aid, r, level, isCup, cup) {
       secCheck(S, c, att);
       ledger(h, "out", "Spielbetrieb", LV[L].match);
       h.lastAtt = att;
-    } else ledger(h, "out", "Spielbetrieb", LV[L].match * 0.4);
+    } else {
+      ledger(h, "out", "Spielbetrieb", LV[L].match * 0.4);
+      const tl = travelLevel(S, c), km = travelKm(L), tc = travelCost(tl, L);
+      if (tc) ledger(h, "out", "Reisekosten", tc);
+      // Anreise schlaucht: je weiter und je einfacher die Reise, desto mehr Fitness kostet sie
+      const extra = (TRAVEL_DRAIN[tl] - 1) * Math.min(1, km / 200) * 18;
+      if (extra) for (const p of h.players) if (p.played) p.fit = r2(clamp(p.fit - extra, 0, 100));
+    }
     if (!isCup && won && h.sponsor?.win) ledger(h, "in", "Sponsoring", h.sponsor.win);
     h.popularity = clamp(h.popularity + (won ? 0.004 * (1 + 0.15 * sl(h, "presse")) : -0.002), 0.5, 2.5);
   }
@@ -2559,6 +2679,7 @@ function humanDaily(S, c, daySeed) {
   creditDaily(S, c, per);
   auflagenDaily(S, c);
   presidentDaily(S, c);
+  eventsDaily(S, c);
   ledger(h, "in", "Sponsoring", (h.sponsor ? h.sponsor.base : LV[L].sponsor * 0.35 * (1 + 0.07 * sl(h, "marketing"))) * per);
   // Fitness, Verletzungen, Krankheiten, Training
   const lvl = (h.intensity || 3) - 1;
@@ -2731,8 +2852,12 @@ function seasonEnd(S, daySeed) {
     const L = c.h.ledger;
     const tin = Object.values(L.in).reduce((a, b) => a + b, 0), tout = Object.values(L.out).reduce((a, b) => a + b, 0);
     const t = firstTeam(S, c);
+    taxAssess(S, c);
     ffpAssess(S, c);
-    c.h.annual.push({ season: S.season, in: L.in, out: L.out, result: tin - tout, cash: c.h.cash, league: t.league ? S.leagues.get(t.league).name : "–", level: t.level, pos: rank.get(t.id)?.pos });
+    const bil = { anlagen: assetValue(S, c), spieler: playerBook(S, c.h), kasse: c.h.cash, kredite: debtOf(c.h) };
+    bil.ek = eur(bil.anlagen + bil.spieler + bil.kasse - bil.kredite);
+    bil.jue = c.h.ekStart != null ? eur(bil.ek - c.h.ekStart - (L.in["Einlagen Investor"] || 0)) : null;
+    c.h.annual.push({ season: S.season, in: L.in, out: L.out, result: Object.values(L.in).reduce((a, b) => a + b, 0) - Object.values(L.out).reduce((a, b) => a + b, 0), cash: c.h.cash, bil, league: t.league ? S.leagues.get(t.league).name : "–", level: t.level, pos: rank.get(t.id)?.pos });
     c.h.tvHist = [...(c.h.tvHist || []), { season: S.season, level: t.level, pos: rank.get(t.id)?.pos ?? 17 }].slice(-5);
     // Lizenzierung: Auflagen statt sofortiger Strafe – Punktabzug nur, wenn die Frist verstreicht
     const auf = [];

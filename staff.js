@@ -174,8 +174,18 @@ export const ROLES = {
       ["Der Spin-Doktor", "Verwandelt ein 0:5 in eine „mutige Lernerfahrung“. Fans lieben ihn, Journalisten fürchten ihn."],
     ],
   },
+  steuer: {
+    name: "Steuerberater", area: "Wirtschaft", w: 0.6, effect: "Erstellt den Jahresabschluss und kümmert sich um die Steuern: ohne Berater wird geschätzt (teurer, Betriebsprüfungen drohen), ab Stufe 4 legal optimiert. Für die Lizenz ab der Regionalliga ist ein geprüfter Jahresabschluss Pflicht (Regionalliga Stufe 2, 3. Liga Stufe 3, Bundesligen Stufe 4).",
+    lv: [
+      ["Der Schwager mit Elster-Zugang", "Macht die Steuer nebenbei am Küchentisch. Vergisst gern mal eine Frist – das Finanzamt vergisst nie."],
+      ["Die Lohnbuchhalterin vom Autohaus", "Kennt Belege, Fristen und das Finanzamt beim Vornamen. Für den Amateurverein genau richtig."],
+      ["Der Steuerberater aus der Kreisstadt", "Eigene Kanzlei, Gemeinnützigkeitsrecht im Schlaf, testiert solide Abschlüsse."],
+      ["Die Steuerkanzlei mit Sportrecht", "Spezialisiert auf Vereine und Ausgliederungen. Findet Wege, die das Finanzamt anerkennt."],
+      ["Die Wirtschaftsprüfungsgesellschaft", "Big-Four-Team mit Hochglanz-Testat. Optimiert legal, wo es nur geht – und das Finanzamt nickt."],
+    ],
+  },
 };
-export const ROLE_ORDER = ["praesident", "gf", "headcoach", "cotrainer", "taktik", "athletik", "twtrainer", "scout", "nlz", "arzt", "physio", "reha", "psycho", "betreuer", "kasse", "marketing", "presse"];
+export const ROLE_ORDER = ["praesident", "gf", "headcoach", "cotrainer", "taktik", "athletik", "twtrainer", "scout", "nlz", "arzt", "physio", "reha", "psycho", "betreuer", "kasse", "steuer", "marketing", "presse"];
 export const GF_TASKS = {
   staff: ["Sportliches Personal verwalten", "Stellt sportliche Mitarbeiter ein, entlässt sie und legt ihre Stufen innerhalb des Budgets fest."],
   squad: ["Kader auffüllen", "Kauft Spieler nach, wenn Positionen fehlen oder zu viele ausfallen – je nach Stufe mit mehr oder weniger Treffsicherheit."],
