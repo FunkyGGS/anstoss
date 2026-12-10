@@ -1,7 +1,7 @@
-import * as E from "./engine.js?v=202612092122";
-import { backend, MODE, kickoff } from "./backend.js?v=202612092122";
-import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612092122";
-import { SCOUT_L1, SCOUT_L1_WINTER, SCOUT_L1_WINDOW, SCOUT_L1_NOWINDOW, SCOUT_WEAK, SCOUT_REASON, SCOUT_REASON_L1, rotate } from "./talk.js?v=202612092122";
+import * as E from "./engine.js?v=202612100454";
+import { backend, MODE, kickoff } from "./backend.js?v=202612100454";
+import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612100454";
+import { SCOUT_L1, SCOUT_L1_WINTER, SCOUT_L1_WINDOW, SCOUT_L1_NOWINDOW, SCOUT_WEAK, SCOUT_REASON, SCOUT_REASON_L1, rotate } from "./talk.js?v=202612100454";
 
 const $app = document.getElementById("app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -679,6 +679,7 @@ function vVerein() {
   return `<h2>Verein</h2><p class="sub">Investitionen werden sofort bezahlt. Laufende Kosten werden täglich abgebucht.</p>
   <div class="grid g2">
   ${groundCard(c)}
+  ${buildingsCard(c)}
   <div class="card"><h3>Jugendakademie</h3>${fac.map(([k, n, d]) => { const cost = E.facilityCost(S(), c, k); return `<div style="margin-bottom:12px"><div class="row" style="justify-content:space-between"><b>${n}</b><span class="muted">Stufe ${h.fac[k]}/10</span></div>
     <div class="bar" style="margin:5px 0"><i style="width:${h.fac[k] * 10}%"></i></div><div class="small muted">${d}</div>
     <div style="margin-top:5px">${cost == null ? '<span class="pill ok">Maximal</span>' : btn(`Ausbauen für ${eur(cost)}`, "facility", { kind: k }, "btn sm", cost > h.cash ? "disabled" : "")}</div></div>`; }).join("")}
@@ -703,6 +704,69 @@ function vVerein() {
   </div>`;
 }
 
+// ------------------------------------------------------------ Gebäude: Bilder (SVG) und Ausbau
+const BLD_COL = { shop: "#c8102e", fitness: "#2b6cb0", medizin: "#f4f4f4", reha: "#2c9c8f", park: "#6b7280" };
+function bldSym(kind, x, y, s) {
+  // kleines Symbol am Gebäude, (x,y) = Mittelpunkt, s = Größe
+  if (kind === "shop") return `<path d="M${x - s} ${y - s * 0.6} l${s * 0.5} -${s * 0.4} h${s} l${s * 0.5} ${s * 0.4} l-${s * 0.35} ${s * 0.45} l-${s * 0.25} -${s * 0.15} v${s * 1.1} h-${s * 0.8} v-${s * 1.1} l-${s * 0.25} ${s * 0.15}z" fill="#ffd200" stroke="#7a5b00" stroke-width="0.6"/>`;
+  if (kind === "fitness") return `<g fill="#fff"><rect x="${x - s}" y="${y - s * 0.6}" width="${s * 0.35}" height="${s * 1.2}" rx="1"/><rect x="${x + s * 0.65}" y="${y - s * 0.6}" width="${s * 0.35}" height="${s * 1.2}" rx="1"/><rect x="${x - s * 0.7}" y="${y - s * 0.12}" width="${s * 1.4}" height="${s * 0.24}"/></g>`;
+  if (kind === "medizin") return `<g fill="#d62828"><rect x="${x - s * 0.25}" y="${y - s * 0.8}" width="${s * 0.5}" height="${s * 1.6}"/><rect x="${x - s * 0.8}" y="${y - s * 0.25}" width="${s * 1.6}" height="${s * 0.5}"/></g>`;
+  if (kind === "reha") return `<g fill="none" stroke="#fff" stroke-width="${Math.max(1, s * 0.22)}" stroke-linecap="round"><path d="M${x - s} ${y - s * 0.3} q${s * 0.5} -${s * 0.5} ${s} 0 t${s} 0"/><path d="M${x - s} ${y + s * 0.35} q${s * 0.5} -${s * 0.5} ${s} 0 t${s} 0"/></g>`;
+  return `<g><rect x="${x - s * 0.8}" y="${y - s * 0.8}" width="${s * 1.6}" height="${s * 1.6}" rx="2" fill="#1d4ed8"/><text x="${x}" y="${y + s * 0.55}" text-anchor="middle" font-size="${s * 1.5}" font-weight="700" fill="#fff" font-family="sans-serif">P</text></g>`;
+}
+function bldSvg(kind, lvl) {
+  const W = 120, H = 72, gy = 60;
+  let g = `<rect x="0" y="${gy}" width="${W}" height="${H - gy}" fill="#7cb342"/><rect x="0" y="0" width="${W}" height="${gy}" fill="#e8f1fb"/>`;
+  if (!lvl) return `<svg viewBox="0 0 ${W} ${H}" width="120" height="72" role="img" aria-label="Bauplatz">${g}<rect x="30" y="${gy - 4}" width="60" height="8" fill="#c9a66b"/><rect x="30" y="22" width="60" height="38" fill="none" stroke="#9aa5b1" stroke-dasharray="4 3"/><text x="60" y="45" text-anchor="middle" font-size="9" fill="#6b7280" font-family="sans-serif">Bauplatz</text></svg>`;
+  if (kind === "park") {
+    if (lvl <= 3) {
+      g += `<rect x="6" y="${gy - 14}" width="${70 + lvl * 12}" height="16" fill="${lvl === 1 ? "#b8a68a" : "#4b5563"}"/>`;
+      for (let i = 0; i < lvl * 3 + 1; i++) { const x = 10 + i * 9; if (lvl > 1) g += `<rect x="${x - 1}" y="${gy - 14}" width="0.8" height="16" fill="#fff"/>`; if (i % 2 === 0 || lvl === 3) g += `<rect x="${x + 1}" y="${gy - 10}" width="6" height="8" rx="1.5" fill="${["#ef4444", "#3b82f6", "#facc15", "#10b981", "#f97316"][i % 5]}"/>`; }
+      if (lvl === 3) g += `<rect x="92" y="${gy - 18}" width="24" height="12" rx="3" fill="#f59e0b"/><circle cx="97" cy="${gy - 5}" r="2.5" fill="#111"/><circle cx="111" cy="${gy - 5}" r="2.5" fill="#111"/><rect x="95" y="${gy - 16}" width="18" height="5" fill="#bfdbfe"/>`;
+    } else {
+      const floors = lvl === 4 ? 3 : 4, fh = 10;
+      g += `<rect x="12" y="${gy - floors * fh}" width="64" height="${floors * fh}" fill="#9ca3af"/>`;
+      for (let f = 0; f < floors; f++) g += `<rect x="12" y="${gy - (f + 1) * fh + 6}" width="64" height="3" fill="#6b7280"/>`;
+      if (lvl === 5) g += `<rect x="80" y="${gy - 14}" width="38" height="10" rx="3" fill="#dc2626"/><rect x="84" y="${gy - 12}" width="30" height="4" fill="#fee2e2"/><rect x="78" y="${gy - 3}" width="42" height="2" fill="#374151"/>`;
+    }
+    g += bldSym("park", W - 10, 14, 7);
+    return `<svg viewBox="0 0 ${W} ${H}" width="120" height="72" role="img" aria-label="Parkplätze Stufe ${lvl}">${g}</svg>`;
+  }
+  const bw = 34 + lvl * 14, bh = 14 + lvl * 7, bx = (W - bw) / 2, by = gy - bh, col = BLD_COL[kind];
+  const stroke = kind === "medizin" ? ' stroke="#9aa5b1" stroke-width="0.8"' : "";
+  g += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="${col}"${stroke}/>`;
+  g += lvl <= 2 ? `<path d="M${bx - 3} ${by} L${bx + bw / 2} ${by - 9} L${bx + bw + 3} ${by}z" fill="#8d4b2c"/>` : `<rect x="${bx - 2}" y="${by - 3}" width="${bw + 4}" height="3" fill="#374151"/>`;
+  const rows = Math.max(1, lvl - 1), cols = Math.floor(bw / 12);
+  for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {
+    const wx = bx + 4 + k * ((bw - 8) / cols), wy = by + 5 + r * 8;
+    if (wy + 5 < gy - 10) g += `<rect x="${wx}" y="${wy}" width="${(bw - 8) / cols - 3}" height="5" fill="#dbeafe" opacity="0.9"/>`;
+  }
+  g += `<rect x="${bx + bw / 2 - 4}" y="${gy - 10}" width="8" height="10" fill="#4b3621"/>`;
+  g += `<circle cx="${bx + bw / 2}" cy="${by + Math.min(bh / 2, 14)}" r="${Math.min(9, 5 + lvl)}" fill="${kind === "medizin" ? "#fff" : "rgba(0,0,0,0.18)"}"/>` + bldSym(kind, bx + bw / 2, by + Math.min(bh / 2, 14), Math.min(6, 3.5 + lvl * 0.5));
+  if (lvl === 5) g += `<rect x="${bx + bw - 4}" y="${by - 14}" width="1.5" height="11" fill="#374151"/><path d="M${bx + bw - 2.5} ${by - 14} h9 l-2 3 l2 3 h-9z" fill="#c8102e"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="120" height="72" role="img" aria-label="${esc(E.BUILDINGS[kind].name)} Stufe ${lvl}">${g}</svg>`;
+}
+function buildingsCard(c) {
+  const h = c.h;
+  const effect = (k, i) => k === "shop" ? `Fanartikel-Umsatz ×${E.BUILDINGS.shop.f[i].toFixed(2).replace(".", ",")}` :
+    k === "fitness" ? `−${(2.5 * i).toFixed(1).replace(".", ",")} % Fitnessverlust · Athletik-Bonus` :
+    k === "medizin" ? `−${4 * i} % Verletzungsrisiko · weniger Spätfolgen` :
+    k === "reha" ? `−${5 * i} % Ausfallzeit · +${4 * i} % Erholung` :
+    `+${Math.round((E.BUILDINGS.park.f[i] - 1) * 100)} % Zuschauer${E.BUILDINGS.park.fee[i] ? ` · Parkgebühren ca. ${(E.BUILDINGS.park.fee[i] * 0.6).toFixed(2).replace(".", ",")} € je Zuschauer` : ""}`;
+  const one = (k) => {
+    const B = E.BUILDINGS[k], cur = E.bl(h, k), next = cur < 5 ? cur + 1 : null, cost = next ? B.build[next] : 0;
+    const levels = B.lv.map(([n, d], i) => `<div style="display:flex;gap:8px;align-items:center;padding:5px 0;border-top:1px solid var(--line)${i === cur ? ";background:var(--accent-soft)" : ""}">${bldSvg(k, i).replace('width="120" height="72"', 'width="60" height="36"')}
+      <div style="flex:1"><b class="small">${i}. ${esc(n)}</b>${i === cur ? ' <span class="pill">aktuell</span>' : ""}<div class="small muted">${esc(d)}</div><div class="small muted">${i ? `${effect(k, i)} · Unterhalt ${eur(B.upkeep[i])}/Saison` : "kein Effekt"}${i > cur ? ` · Ausbau ${eur(B.build.slice(cur + 1, i + 1).reduce((a, b) => a + b, 0))}` : ""}</div></div>
+      <div>${i === cur ? "" : btn(i > cur ? "Bauen" : "Zurückbauen", "building", { kind: k, lvl: i }, "btn sm", `data-confirm="${esc(B.name)}: ${esc(n)} ${i > cur ? `für ${eur(B.build.slice(cur + 1, i + 1).reduce((a, b) => a + b, 0))} bauen` : "– zurückbauen? Es gibt kein Geld zurück"}?"`)}</div></div>`).join("");
+    return `<div style="border-top:1px solid var(--line);padding:10px 0"><div style="display:flex;gap:12px;align-items:center">${bldSvg(k, cur)}
+      <div style="flex:1"><b>${esc(B.name)}</b> <span class="muted small">Stufe ${cur}/5</span><div>${esc(B.lv[cur][0])}</div><div class="small muted">${esc(B.info)}</div>
+      ${cur ? `<div class="small">${effect(k, cur)} · Unterhalt ${eur(B.upkeep[cur])}/Saison</div>` : ""}
+      <div style="margin-top:6px">${next ? btn(`Ausbauen: ${B.lv[next][0]} (${eur(cost)})`, "building", { kind: k, lvl: next }, "btn sm pri", `${cost > h.cash ? "disabled " : ""}data-confirm="${esc(B.name)}: ${esc(B.lv[next][0])} für ${eur(cost)} bauen?"`) : '<span class="pill ok">Höchste Stufe</span>'}</div></div></div>
+      <details style="margin-top:6px"><summary class="small">Alle Stufen ansehen</summary>${levels}</details></div>`;
+  };
+  return `<div class="card" style="grid-column:1/-1"><h3>Gebäude</h3>${Object.keys(E.BUILDINGS).map(one).join("")}
+    <p class="small muted">Gebäude wirken sofort ab dem nächsten Spieltag und verstärken das passende Personal. Der Unterhalt läuft über „Unterhalt Gelände“. Zurückbauen ist kostenlos, bringt aber kein Geld zurück.</p></div>`;
+}
 function secLicense(i) { const lv = Object.keys(E.SEC_REQ).map(Number).filter((L) => L <= 11 && E.SEC_REQ[L] <= i); return lv.length ? E.LV[Math.min(...lv)].name : "–"; }
 function venueList(act, list, cur, info) {
   return list.map(([n, d], i) => `<div style="display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--line)${i === cur ? ";background:var(--accent-soft)" : ""}">
