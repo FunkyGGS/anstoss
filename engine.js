@@ -2,10 +2,10 @@
 // Alle Mitspieler berechnen aus denselben Daten (Welt + Tages-Seeds + Aktionen) denselben Spielstand.
 // Keine Math.random-Aufrufe: alle Zufallszahlen kommen aus Seeds.
 
-import { UEFA_CLUBS, UEFA_COUNTRIES, UEFA_QUOTA, UEFA_COMPS, GER_SEASON1 } from "./euro.js?v=202612100454";
-import { pickNat, natName, NATS } from "./names.js?v=202612100454";
-import { ROLES, SPORT_ROLES, ROLE_ORDER, staffSalary } from "./staff.js?v=202612100454";
-import { TAKTIK_L1, TAKTIK_L1_WINTER, TAKTIK_L1_TOP, TAKTIK_L1_BOTTOM, TAKTIK_CMP, TAKTIK_LAST, TAKTIK_PATTERN, TAKTIK_TRAIT, TAKTIK_TIP, rotate } from "./talk.js?v=202612100454";
+import { UEFA_CLUBS, UEFA_COUNTRIES, UEFA_QUOTA, UEFA_COMPS, GER_SEASON1 } from "./euro.js?v=202612100500";
+import { pickNat, natName, NATS } from "./names.js?v=202612100500";
+import { ROLES, SPORT_ROLES, ROLE_ORDER, staffSalary } from "./staff.js?v=202612100500";
+import { TAKTIK_L1, TAKTIK_L1_WINTER, TAKTIK_L1_TOP, TAKTIK_L1_BOTTOM, TAKTIK_CMP, TAKTIK_LAST, TAKTIK_PATTERN, TAKTIK_TRAIT, TAKTIK_TIP, rotate } from "./talk.js?v=202612100500";
 export const SEASON_DAYS = 35;          // 34 Spieltage + 1 Tag Saisonumbruch
 export const MATCHDAYS = 34;
 export const LEAGUE_SIZE = 18;
@@ -210,7 +210,7 @@ function dealsDaily(S, c, per, L) {
 function merchSale(S, c, att) {
   const h = c.h, d = h.deals?.merch; const L = Math.min(firstTeam(S, c).level, 11);
   const share = d ? d.share : 0.3;   // ohne Vertrag: kleiner Verkaufsstand
-  if (share) ledger(h, "in", "Merchandising", att * MERCH_EUR[L] * h.popularity * share * (1 + 0.07 * sl(h, "marketing")) * BUILDINGS.shop.f[bl(h, "shop")]);
+  if (share) ledger(h, "in", "Merchandising", att * MERCH_EUR[L] * h.popularity * share * (1 + 0.07 * sl(h, "marketing")) * shopFactor(h, att));
 }
 export function creditLimit(S, c) {
   const h = c.h, L = Math.min(firstTeam(S, c).level, 11);
@@ -248,7 +248,7 @@ function friendlyDaily(S, c, daySeed) {
     if (!f.ids.includes(p.id) || p.inj) continue;
     const gain = (0.12 + 0.18 * rng()) * (formSwing(p) / 0.35) + Math.max(0, -(p.form || 0)) * 0.25;
     p.form = r2(clamp((p.form || 0) + gain, -1, 1));
-    p.fit = r2(clamp(p.fit - (14 + 10 * rng()) * (1 - 0.03 * sl(h, "athletik") - 0.025 * bl(h, "fitness")), 0, 100));
+    p.fit = r2(clamp(p.fit - (14 + 10 * rng()) * fitDrainF(h), 0, 100));
     p.s.fr = (p.s.fr || 0) + 1;
     if (rng() < 0.006 * INT_RISK[2]) injure(S, c, p, rng, INJURIES, 0, false);
     out.push(p.name);
@@ -761,7 +761,7 @@ export const BUILDINGS = {
       ["Fanshop am Stadion", "Eigener Laden direkt am Eingang, auch unter der Woche geöffnet."],
       ["Fanshop mit Onlineshop", "Großer Laden plus Onlineshop – Trikots gehen bis nach Mallorca."],
       ["Megastore", "Zweistöckiger Flagship-Store mit Beflockungsstation, Kinderecke und Stadionführungen."]],
-    build: [0, 2000, 12000, 60000, 350000, 2500000], upkeep: [0, 200, 1500, 8000, 40000, 250000], f: [1, 1.25, 1.55, 1.9, 2.4, 3.2] },
+    build: [0, 1500, 4500, 60000, 700000, 16000000], upkeep: [0, 100, 600, 5000, 60000, 1500000], bonus: [0, 0.3, 0.45, 0.6, 0.75, 1], cap: [0, 300, 800, 3000, 15000, Infinity] },
   fitness: { name: "Fitnessbereich", info: "Spieler verlieren weniger Fitness und werden mit der Zeit schneller und ausdauernder (verstärkt den Athletiktrainer).",
     lv: [["kein Fitnessbereich", "Liegestütze auf dem Rasen, Treppenläufe auf der Tribüne."],
       ["Kraftraum im Keller", "Zwei Hantelbänke, ein Fahrradergometer und ein Spiegel mit Sprung."],
@@ -793,9 +793,18 @@ export const BUILDINGS = {
       ["Parkplatz mit Shuttlebus", "Großparkplatz am Ortsrand, Shuttlebusse zum Stadion."],
       ["Parkhaus", "Mehrstöckiges Parkhaus direkt am Stadion mit Ladesäulen."],
       ["Parkhaus mit Stadionbahnhof", "Parkhaus, eigene Haltestelle und Sonderzüge an Spieltagen."]],
-    build: [0, 8000, 40000, 200000, 1500000, 6000000], upkeep: [0, 200, 1000, 6000, 40000, 150000], f: [1, 1.03, 1.06, 1.1, 1.14, 1.18], fee: [0, 0, 0.2, 0.5, 1, 1.5] },
+    build: [0, 3000, 25000, 250000, 3000000, 20000000], upkeep: [0, 100, 1000, 15000, 150000, 1200000], pct: [0, 0.03, 0.05, 0.07, 0.09, 0.11], fee: [0, 0, 0.2, 0.4, 0.6, 0.8], cap: [0, 200, 800, 3000, 15000, Infinity] },
 };
 export const bl = (h, k) => h?.bld?.[k] || 0;
+// Wirkung nur bis zur Kapazität der Stufe: ein Container versorgt keine 40.000 Fans
+export const shopFactor = (h, att) => { const k = bl(h, "shop"), B = BUILDINGS.shop; return k ? 1 + B.bonus[k] * Math.min(1, B.cap[k] / Math.max(1, att)) : 1; };
+export const parkFactor = (h, att) => { const k = bl(h, "park"), B = BUILDINGS.park; return k ? 1 + B.pct[k] * Math.min(1, B.cap[k] / Math.max(1, att)) : 1; };
+// Personal und Gebäude ergänzen sich, die Gesamtwirkung ist aber gedeckelt (Balance)
+export const fitDrainF = (h) => 1 - Math.min(0.2, 0.03 * sl(h, "athletik") + 0.025 * bl(h, "fitness"));
+export const injRiskF = (h) => 1 - Math.min(0.4, 0.06 * sl(h, "arzt") + 0.01 * sl(h, "praesident") + 0.04 * bl(h, "medizin"));
+export const rehaF = (h) => Math.max(0.55, REHA_F[sl(h, "reha")] * (1 - 0.05 * bl(h, "reha")));
+export const recoverF = (h) => 1 + Math.min(0.4, 0.06 * sl(h, "physio") + 0.04 * bl(h, "reha"));
+export const athEff = (h) => Math.min(6, sl(h, "athletik") + 0.6 * bl(h, "fitness"));
 export const bldUpkeep = (h) => Object.keys(BUILDINGS).reduce((a, k) => a + BUILDINGS[k].upkeep[bl(h, k)], 0);
 export const subsidy = (S, c) => (Math.min(firstTeam(S, c).level, 11) >= 5 ? 0.5 : 0);   // Zuschuss Kommune/Landessportbund
 // Lizenzprüfung für eine Spielklasse: Liste der fehlenden Voraussetzungen
@@ -1308,11 +1317,11 @@ const INJURIES = [
 const ILLNESS = [{ n: "Erkältung", min: 1, max: 3, w: 50, back: 80 }, { n: "Grippe", min: 4, max: 8, w: 25, back: 60 }, { n: "Magen-Darm-Infekt", min: 1, max: 3, w: 25, back: 75 }];
 function injure(S, c, p, rng, list, sevBoost, ill) {
   const it = pickWeighted(rng, list, (x) => x.w * (x.sev ? 1 + sevBoost * x.sev : 1));
-  const days = Math.max(1, Math.round((it.min + Math.floor(rng() * (it.max - it.min + 1))) * (ill ? 1 : REHA_F[sl(c.h, "reha")] * (1 - 0.05 * bl(c.h, "reha")))));
+  const days = Math.max(1, Math.round((it.min + Math.floor(rng() * (it.max - it.min + 1))) * (ill ? 1 : rehaF(c.h))));
   p.inj = { n: it.n, days, back: it.back, ill: !!ill }; p.fit = 0;
   if (!ill && days >= 28) {
     // Schwere Verletzung: bleibende Einbußen, abhängig von Dauer, Alter und medizinischer Abteilung
-    const med = clamp(1.3 - 0.06 * (sl(c.h, "arzt") + sl(c.h, "physio")) - 0.04 * sl(c.h, "reha") - 0.04 * bl(c.h, "medizin") - 0.02 * bl(c.h, "reha"), 0.25, 1.3);
+    const med = clamp(1.3 - 0.06 * (sl(c.h, "arzt") + sl(c.h, "physio")) - 0.04 * sl(c.h, "reha") - 0.03 * bl(c.h, "medizin") - 0.015 * bl(c.h, "reha"), 0.35, 1.3);
     const loss = clamp((days / 365) * 0.12 * med * (1 + 0.04 * Math.max(0, p.age - 27)) * (0.6 + 0.8 * rng()), 0, 0.15);
     p.major = (p.major || 0) + 1;
     if (loss >= 0.004) {
@@ -1372,10 +1381,10 @@ function afterMatchHuman(S, X, opp, r, k, compName, isLeague, daySeed) {
   const oppAgg = AGG_HURT[(opp.agg || 3) - 1];
   for (const { p } of X.players) {
     const before = p.fit;
-    p.fit = r2(clamp(p.fit - INT_DRAIN[lvl] * (1.25 - p.a.fit / 200) * (1 - 0.03 * sl(h, "athletik") - 0.025 * bl(h, "fitness")), 0, 100));
+    p.fit = r2(clamp(p.fit - INT_DRAIN[lvl] * (1.25 - p.a.fit / 200) * fitDrainF(h), 0, 100));
     p.played = true;
     const ageF = p.age > 30 ? 1 + 0.05 * (p.age - 30) : 1;
-    const risk = (1 - 0.06 * sl(h, "arzt") - 0.01 * sl(h, "praesident") - 0.04 * bl(h, "medizin")) * 0.009 * INT_RISK[lvl] * (1 + 2.5 * Math.pow(1 - before / 100, 2)) * ageF * oppAgg * (1.15 - p.a.fit / 300);
+    const risk = injRiskF(h) * 0.009 * INT_RISK[lvl] * (1 + 2.5 * Math.pow(1 - before / 100, 2)) * ageF * oppAgg * (1.15 - p.a.fit / 300);
     if (!p.inj && rng() < risk) injure(S, c, p, rng, INJURIES, 2 * (1 - before / 100) + (oppAgg - 1), false);
   }
   // Mannschaftsstatistik der Saison
@@ -2265,7 +2274,8 @@ function attendance(S, c, t, opp, cup) {
   let posRatio = 0.5;
   if (lg) { const sorted = sortedTable(lg); const i = sorted.findIndex((x) => x.id === t.id); posRatio = sorted.length > 1 ? i / (sorted.length - 1) : 0.5; }
   const oppF = opp ? clamp(1 + (L - opp.level) * 0.25, 0.7, 3) : 1;
-  let att = LV[L].att * h.popularity * (1 + 0.06 * venueScore(h)) * (1 + 0.05 * sl(h, "presse")) * (1 + 0.01 * sl(h, "praesident")) * (1.25 - 0.5 * posRatio) * oppF * Math.exp(-0.6 * (h.ticket - 1)) * (cup ? 1.3 : 1) * (1 + 0.02 * ((h.cat ?? 2) - 2)) * BUILDINGS.park.f[bl(h, "park")];
+  let att = LV[L].att * h.popularity * (1 + 0.06 * venueScore(h)) * (1 + 0.05 * sl(h, "presse")) * (1 + 0.01 * sl(h, "praesident")) * (1.25 - 0.5 * posRatio) * oppF * Math.exp(-0.6 * (h.ticket - 1)) * (cup ? 1.3 : 1) * (1 + 0.02 * ((h.cat ?? 2) - 2));
+  att *= parkFactor(h, att);
   const cap = capacity(h);
   return Math.round(clamp(att, 10, cap));
 }
@@ -2282,7 +2292,7 @@ function matchFinance(S, hid, aid, r, level, isCup, cup) {
       ledger(h, "in", "Zuschauer", ticket);
       ledger(h, "in", "Catering & Fanartikel", att * CAT_EUR[h.cat ?? 2] * (1 + 0.1 * venueScore(h)));
       merchSale(S, c, att);
-      if (BUILDINGS.park.fee[bl(h, "park")]) ledger(h, "in", "Parkgebühren", att * 0.6 * BUILDINGS.park.fee[bl(h, "park")]);
+      if (BUILDINGS.park.fee[bl(h, "park")]) ledger(h, "in", "Parkgebühren", Math.min(att, BUILDINGS.park.cap[bl(h, "park")]) * 0.6 * BUILDINGS.park.fee[bl(h, "park")]);
       secCheck(S, c, att);
       ledger(h, "out", "Spielbetrieb", LV[L].match);
       h.lastAtt = att;
@@ -2374,7 +2384,7 @@ function humanDaily(S, c, daySeed) {
       p.fit = 0;
       if (--p.inj.days <= 0) { const back = p.inj.back; userNews(S, c.owner, `${p.name} ist wieder einsatzbereit.`); p.inj = null; p.fit = back; }
     } else {
-      p.fit = r2(clamp(p.fit + INT_REC[lvl] * (0.8 + p.a.fit / 250) * (p.played ? 0.5 : 1) * (1 + 0.06 * sl(h, "physio") + 0.04 * bl(h, "reha")), 0, 100));
+      p.fit = r2(clamp(p.fit + INT_REC[lvl] * (0.8 + p.a.fit / 250) * (p.played ? 0.5 : 1) * recoverF(h), 0, 100));
       const illP = 0.0018 * mf * (p.fit < 40 ? 1.6 : 1) * (1 + 0.35 * illNow);
       const trP = 0.0012 * INT_RISK[lvl] * (1 + (1 - p.fit / 100)) * (p.played ? 0.3 : 1);
       const x = rng();
@@ -2392,7 +2402,7 @@ function humanDaily(S, c, daySeed) {
       const f = clamp((p.max + delta) / Math.max(0.5, p.max), 0.9, 1.1);
       for (const k of ATTRS) p.a[k] = r2(clamp(p.a[k] * f, 0.5, 99.99));
     }
-    if (p.age < 31) { const ath = sl(h, "athletik") + 0.6 * bl(h, "fitness"), psy = sl(h, "psycho"); if (ath) { p.a.spd = r2(clamp(p.a.spd * (1 + 0.0004 * ath), 0.5, 99.99)); p.a.fit = r2(clamp(p.a.fit * (1 + 0.0004 * ath), 0.5, 99.99)); } if (psy) p.a.men = r2(clamp(p.a.men * (1 + 0.0004 * psy), 0.5, 99.99)); }
+    if (p.age < 31) { const ath = athEff(h), psy = sl(h, "psycho"); if (ath) { p.a.spd = r2(clamp(p.a.spd * (1 + 0.0004 * ath), 0.5, 99.99)); p.a.fit = r2(clamp(p.a.fit * (1 + 0.0004 * ath), 0.5, 99.99)); } if (psy) p.a.men = r2(clamp(p.a.men * (1 + 0.0004 * psy), 0.5, 99.99)); }
     refreshPlayer(p);
   }
 }

@@ -1,7 +1,7 @@
-import * as E from "./engine.js?v=202612100454";
-import { backend, MODE, kickoff } from "./backend.js?v=202612100454";
-import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612100454";
-import { SCOUT_L1, SCOUT_L1_WINTER, SCOUT_L1_WINDOW, SCOUT_L1_NOWINDOW, SCOUT_WEAK, SCOUT_REASON, SCOUT_REASON_L1, rotate } from "./talk.js?v=202612100454";
+import * as E from "./engine.js?v=202612100500";
+import { backend, MODE, kickoff } from "./backend.js?v=202612100500";
+import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612100500";
+import { SCOUT_L1, SCOUT_L1_WINTER, SCOUT_L1_WINDOW, SCOUT_L1_NOWINDOW, SCOUT_WEAK, SCOUT_REASON, SCOUT_REASON_L1, rotate } from "./talk.js?v=202612100500";
 
 const $app = document.getElementById("app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -748,11 +748,12 @@ function bldSvg(kind, lvl) {
 }
 function buildingsCard(c) {
   const h = c.h;
-  const effect = (k, i) => k === "shop" ? `Fanartikel-Umsatz ×${E.BUILDINGS.shop.f[i].toFixed(2).replace(".", ",")}` :
+  const capTxt = (c) => (c === Infinity ? "ohne Grenze" : `bis ${c.toLocaleString("de-DE")} Zuschauer`);
+  const effect = (k, i) => k === "shop" ? `+${Math.round(E.BUILDINGS.shop.bonus[i] * 100)} % Fanartikel-Umsatz (${capTxt(E.BUILDINGS.shop.cap[i])})` :
     k === "fitness" ? `−${(2.5 * i).toFixed(1).replace(".", ",")} % Fitnessverlust · Athletik-Bonus` :
     k === "medizin" ? `−${4 * i} % Verletzungsrisiko · weniger Spätfolgen` :
     k === "reha" ? `−${5 * i} % Ausfallzeit · +${4 * i} % Erholung` :
-    `+${Math.round((E.BUILDINGS.park.f[i] - 1) * 100)} % Zuschauer${E.BUILDINGS.park.fee[i] ? ` · Parkgebühren ca. ${(E.BUILDINGS.park.fee[i] * 0.6).toFixed(2).replace(".", ",")} € je Zuschauer` : ""}`;
+    `+${Math.round(E.BUILDINGS.park.pct[i] * 100)} % Zuschauer (${capTxt(E.BUILDINGS.park.cap[i])})${E.BUILDINGS.park.fee[i] ? ` · Parkgebühren` : ""}`;
   const one = (k) => {
     const B = E.BUILDINGS[k], cur = E.bl(h, k), next = cur < 5 ? cur + 1 : null, cost = next ? B.build[next] : 0;
     const levels = B.lv.map(([n, d], i) => `<div style="display:flex;gap:8px;align-items:center;padding:5px 0;border-top:1px solid var(--line)${i === cur ? ";background:var(--accent-soft)" : ""}">${bldSvg(k, i).replace('width="120" height="72"', 'width="60" height="36"')}
@@ -765,7 +766,7 @@ function buildingsCard(c) {
       <details style="margin-top:6px"><summary class="small">Alle Stufen ansehen</summary>${levels}</details></div>`;
   };
   return `<div class="card" style="grid-column:1/-1"><h3>Gebäude</h3>${Object.keys(E.BUILDINGS).map(one).join("")}
-    <p class="small muted">Gebäude wirken sofort ab dem nächsten Spieltag und verstärken das passende Personal. Der Unterhalt läuft über „Unterhalt Gelände“. Zurückbauen ist kostenlos, bringt aber kein Geld zurück.</p></div>`;
+    <p class="small muted">Gebäude wirken ab dem nächsten Spieltag und ergänzen das passende Personal. Die Gesamtwirkung aus Personal und Gebäude ist gedeckelt (z. B. höchstens −40 % Verletzungsrisiko). Größere Gebäude lohnen sich erst in höheren Ligen – eine zu große Stufe kostet mehr Unterhalt, als sie einbringt. Der Unterhalt läuft über „Unterhalt Gelände“. Zurückbauen ist kostenlos, bringt aber kein Geld zurück.</p></div>`;
 }
 function secLicense(i) { const lv = Object.keys(E.SEC_REQ).map(Number).filter((L) => L <= 11 && E.SEC_REQ[L] <= i); return lv.length ? E.LV[Math.min(...lv)].name : "–"; }
 function venueList(act, list, cur, info) {
