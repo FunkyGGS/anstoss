@@ -1,7 +1,7 @@
-import * as E from "./engine.js?v=202612101915";
-import { backend, MODE, kickoff } from "./backend.js?v=202612101915";
-import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612101915";
-import { SCOUT_L1, SCOUT_L1_WINTER, SCOUT_L1_WINDOW, SCOUT_L1_NOWINDOW, SCOUT_WEAK, SCOUT_REASON, SCOUT_REASON_L1, rotate } from "./talk.js?v=202612101915";
+import * as E from "./engine.js?v=202612170606";
+import { backend, MODE, kickoff } from "./backend.js?v=202612170606";
+import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612170606";
+import { SCOUT_L1, SCOUT_L1_WINTER, SCOUT_L1_WINDOW, SCOUT_L1_NOWINDOW, SCOUT_WEAK, SCOUT_REASON, SCOUT_REASON_L1, rotate } from "./talk.js?v=202612170606";
 
 const $app = document.getElementById("app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -150,7 +150,7 @@ function toast(msg, kind = "") {
 // ------------------------------------------------------------ Anmeldung
 function renderAuth() {
   $app.innerHTML = `<div class="center"><div class="card auth">
-    <h2>Anstoß</h2><p class="sub"><b>Schritt 1 von 2:</b> Konto anlegen bzw. anmelden. Das Passwort denkst du dir selbst aus (mind. 6 Zeichen). Den Einladungscode gibst du im nächsten Schritt ein.</p>
+    <h2>Pitch to Glory</h2><p class="sub"><b>Schritt 1 von 2:</b> Konto anlegen bzw. anmelden. Das Passwort denkst du dir selbst aus (mind. 6 Zeichen). Den Einladungscode gibst du im nächsten Schritt ein.</p>
     <input id="em" type="email" placeholder="E-Mail" autocomplete="email">
     <input id="pw" type="password" placeholder="Passwort (mind. 6 Zeichen)" autocomplete="current-password">
     <div class="row"><button class="btn pri" id="in">Anmelden</button><button class="btn" id="up">Konto anlegen</button></div>
