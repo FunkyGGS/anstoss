@@ -7,7 +7,7 @@ create extension if not exists pgcrypto;
 -- Spiel (eine Zeile). Das Geheimnis bleibt auf dem Server und erzeugt die täglichen Zufallswerte.
 create table if not exists public.game (
   id int primary key default 1 check (id = 1),
-  name text not null default 'Anstoß',
+  name text not null default 'Pitch to Glory',
   start_date date not null default ((now() at time zone 'Europe/Berlin')::date + 1),
   invite_code text not null default 'ANSTOSS',
   secret text not null default encode(gen_random_bytes(24), 'hex')
