@@ -1,6 +1,6 @@
 // Datenzugriff: Supabase (Mehrspieler) oder Solo-Modus (nur dieser Browser)
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js?v=202612101915";
-import { hash32 } from "./engine.js?v=202612101915";
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js?v=202612170650";
+import { hash32 } from "./engine.js?v=202612170650";
 
 export const TZ = "Europe/Berlin";
 function berlinParts(date) {
@@ -61,11 +61,18 @@ const solo = {
 let sb = null;
 const online = {
   async init() {
+    // Link aus der Mail "Passwort zurücksetzen": #...type=recovery (oder Fehler, z. B. abgelaufen)
+    const h = new URLSearchParams(location.hash.slice(1));
+    let recovery = h.get("type") === "recovery";
+    const linkError = h.get("error_description") || h.get("error") || null;
     const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2");
     sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    sb.auth.onAuthStateChange((e, sess) => { this.user = sess?.user || null; if (e === "PASSWORD_RECOVERY") recovery = true; });
     const { data } = await sb.auth.getSession();
     this.user = data.session?.user || null;
-    sb.auth.onAuthStateChange((_e, sess) => { this.user = sess?.user || null; });
+    if (recovery || linkError) history.replaceState(null, "", location.pathname + location.search);
+    if (recovery && this.user) return { user: this.user, member: false, recovery: true };
+    if (linkError) this.linkError = linkError.replace(/\+/g, " ");
     let member = false;
     if (this.user) { const { data: m } = await sb.from("members").select("user_id").eq("user_id", this.user.id).maybeSingle(); member = !!m; }
     return { user: this.user, member };
@@ -76,6 +83,15 @@ const online = {
     this.user = data.user; return data;
   },
   async signIn(email, password) { const { data, error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error; this.user = data.user; return data; },
+  async resetPassword(email) {
+    if (!email) throw new Error("Bitte gib deine E-Mail-Adresse ein.");
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    if (error) throw error;
+  },
+  async newPassword(password) {
+    if (!password || password.length < 6) throw new Error("Das Passwort braucht mindestens 6 Zeichen.");
+    const { error } = await sb.auth.updateUser({ password }); if (error) throw error;
+  },
   async signOut() { await sb.auth.signOut(); this.user = null; },
   async join(code, name) { const { error } = await sb.rpc("join_game", { code, name }); if (error) throw error; },
   async info() { const { data, error } = await sb.rpc("game_info"); if (error) throw error; return data; },

@@ -1,7 +1,7 @@
-import * as E from "./engine.js?v=202612101915";
-import { backend, MODE, kickoff } from "./backend.js?v=202612101915";
-import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612101915";
-import { SCOUT_L1, SCOUT_L1_WINTER, SCOUT_L1_WINDOW, SCOUT_L1_NOWINDOW, SCOUT_WEAK, SCOUT_REASON, SCOUT_REASON_L1, rotate } from "./talk.js?v=202612101915";
+import * as E from "./engine.js?v=202612170650";
+import { backend, MODE, kickoff } from "./backend.js?v=202612170650";
+import { ROLES, ROLE_ORDER, SPORT_ROLES, STAFF_LEVELS, GF_TASKS, staffSalary } from "./staff.js?v=202612170650";
+import { SCOUT_L1, SCOUT_L1_WINTER, SCOUT_L1_WINDOW, SCOUT_L1_NOWINDOW, SCOUT_WEAK, SCOUT_REASON, SCOUT_REASON_L1, rotate } from "./talk.js?v=202612170650";
 
 const $app = document.getElementById("app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -17,6 +17,7 @@ async function boot() {
     app.world = await (await fetch("./world.json")).json();
     const r = await backend.init();
     app.me = r.user?.id || null;
+    if (MODE === "online" && r.recovery) return renderNewPassword();
     if (MODE === "online" && !r.user) return renderAuth();
     if (MODE === "online" && !r.member) return renderJoin();
     await load();
@@ -154,7 +155,9 @@ function renderAuth() {
     <input id="em" type="email" placeholder="E-Mail" autocomplete="email">
     <input id="pw" type="password" placeholder="Passwort (mind. 6 Zeichen)" autocomplete="current-password">
     <div class="row"><button class="btn pri" id="in">Anmelden</button><button class="btn" id="up">Konto anlegen</button></div>
+    <p class="small"><a href="#" id="forgot">Passwort vergessen?</a></p>
     <p class="small muted" id="msg"></p></div></div>`;
+  if (backend.linkError) document.getElementById("msg").textContent = "Der Link zum Zurücksetzen ist ungültig oder abgelaufen. Fordere einfach einen neuen an.";
   const go = async (fn) => {
     const em = document.getElementById("em").value.trim(), pw = document.getElementById("pw").value;
     const msg = document.getElementById("msg");
@@ -163,6 +166,27 @@ function renderAuth() {
   };
   document.getElementById("in").onclick = () => go("signIn");
   document.getElementById("up").onclick = () => go("signUp");
+  document.getElementById("forgot").onclick = async (ev) => {
+    ev.preventDefault();
+    const em = document.getElementById("em").value.trim(), msg = document.getElementById("msg");
+    if (!em) { msg.textContent = "Gib oben deine E-Mail-Adresse ein und tippe dann noch einmal auf „Passwort vergessen?“."; return; }
+    try { await backend.resetPassword(em); msg.textContent = "Falls es ein Konto mit dieser Adresse gibt, ist jetzt eine E-Mail mit einem Link unterwegs. Öffne den Link und lege dort ein neues Passwort fest (auch im Spam-Ordner nachsehen)."; }
+    catch (e) { msg.textContent = e.message || String(e); }
+  };
+}
+function renderNewPassword() {
+  $app.innerHTML = `<div class="center"><div class="card auth">
+    <h2>Neues Passwort</h2><p class="sub">Lege ein neues Passwort für dein Konto fest (mind. 6 Zeichen).</p>
+    <input id="pw" type="password" placeholder="Neues Passwort" autocomplete="new-password">
+    <input id="pw2" type="password" placeholder="Neues Passwort wiederholen" autocomplete="new-password">
+    <div class="row"><button class="btn pri" id="save">Passwort speichern</button></div>
+    <p class="small muted" id="msg"></p></div></div>`;
+  document.getElementById("save").onclick = async () => {
+    const pw = document.getElementById("pw").value, msg = document.getElementById("msg");
+    if (pw !== document.getElementById("pw2").value) { msg.textContent = "Die beiden Passwörter stimmen nicht überein."; return; }
+    try { await backend.newPassword(pw); msg.textContent = "Gespeichert. Du wirst angemeldet …"; setTimeout(() => location.reload(), 1200); }
+    catch (e) { msg.textContent = e.message || String(e); }
+  };
 }
 function renderJoin() {
   $app.innerHTML = `<div class="center"><div class="card auth">
