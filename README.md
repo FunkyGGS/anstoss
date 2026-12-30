@@ -1,4 +1,4 @@
-# Anstoß – Fußball-Manager für dich und deine Freunde
+# Pitch to Glory – Fußball-Manager für dich und deine Freunde
 
 Eigenständige Web-App, die ohne Claude-Konto läuft. Jeder echte Kalendertag ist ein Spieltag mit Anpfiff um 18:00 Uhr. Eine Saison dauert 34 Spieltage plus 1 Tag Saisonumbruch.
 
@@ -25,7 +25,7 @@ Solange `config.js` leer ist, läuft das Spiel nur in deinem Browser. Lade den O
 2. Links auf **SQL Editor**, den Inhalt von `supabase.sql` einfügen und auf **Run** klicken.
 3. Startdatum und Einladungscode festlegen, ebenfalls im SQL Editor:
    ```sql
-   update public.game set start_date = '2026-11-23', invite_code = 'DEINCODE', name = 'Anstoß' where id = 1;
+   update public.game set start_date = '2026-11-23', invite_code = 'DEINCODE', name = 'Pitch to Glory' where id = 1;
    ```
    Die Vorsaison beginnt um 18:00 Uhr am Vortag des Startdatums, der 1. Spieltag ist am Startdatum um 18:00 Uhr.
 4. **Authentication → Sign In / Providers → Email**: „Confirm email“ ausschalten. Dann können sich Freunde ohne Bestätigungsmail registrieren.

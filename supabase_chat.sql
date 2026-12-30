@@ -1,4 +1,4 @@
--- Anstoß: Chat (einmalig im Supabase SQL Editor ausführen)
+-- Pitch to Glory: Chat (einmalig im Supabase SQL Editor ausführen)
 create table if not exists public.messages (
   id bigserial primary key,
   user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),

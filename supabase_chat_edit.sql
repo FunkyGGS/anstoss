@@ -1,4 +1,4 @@
--- Anstoß: Chat-Nachrichten bearbeiten und löschen (einmalig im Supabase SQL Editor ausführen)
+-- Pitch to Glory: Chat-Nachrichten bearbeiten und löschen (einmalig im Supabase SQL Editor ausführen)
 alter table public.messages add column if not exists edited_at timestamptz;
 
 -- Beim Bearbeiten dürfen sich nur Text und edited_at ändern
